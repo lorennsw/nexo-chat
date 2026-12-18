@@ -183,6 +183,38 @@ function connect() {
     ws.onclose = () => { if (S.ws === ws) onClose(); reject(new Error('No se pudo conectar con el servidor.')); };
   });
 }
+/* Mensajes escritos sin conexión: se guardan y se envían solos al reconectar */
+const outbox = []; let outN = 0, flushing = false;
+const offline = () => !S.ws || S.ws.readyState !== 1;
+function renderOutbox() {
+  $$('.msg.pend', msgsEl).forEach((e) => e.remove());
+  if (!outbox.length || !S.me) return;
+  const empty = $('.empty', msgsEl); if (empty) empty.remove();
+  let prev = S.messages[S.messages.length - 1];
+  for (const o of outbox) {
+    const el = buildMsg({ id: o.id, uid: S.me.id, name: S.me.name, av: S.me.av, text: o.text, ts: o.ts, replyTo: o.replyTo, mentions: [], reactions: {} }, prev);
+    el.classList.add('pend'); el.removeAttribute('data-id'); const t = $('.tools', el); if (t) t.remove();
+    const tm = $('time', el); if (tm) tm.prepend(ic('clock'));
+    msgsEl.append(el); prev = { uid: S.me.id, ts: o.ts };
+  }
+}
+function queueMsg(text, ref) {
+  outbox.push({ id: 'p' + ++outN, text, ts: Date.now(), replyTo: ref || undefined, reply: ref ? ref.id : undefined });
+  renderOutbox(); scrollBottom(); paintConn();
+}
+function flushOutbox() {
+  if (flushing || !outbox.length || offline()) return;
+  flushing = true; const items = outbox.splice(0); renderOutbox(); paintConn();
+  (async () => {
+    for (let i = 0; i < items.length; i++) {
+      if (offline()) { outbox.unshift(...items.slice(i)); renderOutbox(); paintConn(); break; }
+      send({ type: 'msg', text: items[i].text, replyTo: items[i].reply });
+      await new Promise((r) => setTimeout(r, 450)); // respeta el limite antispam del servidor
+    }
+    flushing = false; if (outbox.length) flushOutbox();
+  })();
+}
+function paintConn() { const sp = $('#conn span'); if (sp) sp.textContent = outbox.length ? `Sin conexión · ${outbox.length} por enviar` : 'Reconectando…'; }
 const send = (o) => { if (S.ws && S.ws.readyState === 1) { S.ws.send(JSON.stringify(o)); return true; } return false; };
 
 let pending = null;
@@ -205,7 +237,7 @@ const showConn = (on) => $('#conn').classList.toggle('show', on);
 function onClose() {
   S.ws = null; stopPing();
   if (S.closing || !S.inChat) return;
-  showConn(true); scheduleReconnect();
+  paintConn(); showConn(true); scheduleReconnect();
 }
 function scheduleReconnect(now) {
   if (S.rt || !S.inChat) return;
@@ -221,7 +253,7 @@ function scheduleReconnect(now) {
   }, delay);
 }
 addEventListener('online', () => { if (S.inChat && !S.ws) scheduleReconnect(true); });
-addEventListener('offline', () => { if (S.inChat) showConn(true); });
+addEventListener('offline', () => { if (S.inChat) { paintConn(); showConn(true); } });
 
 function handle(m) {
   if (m.type === 'pong') { clearTimeout(pongT); return; }
@@ -236,7 +268,7 @@ function handle(m) {
       store.set({ code: m.code, token: m.token });
       S.retry = 0; S.closing = false; showConn(false);
       if (pending) { pending.resolve(m); pending = null; }
-      if (first) enterChat(); else { toast('Reconectado'); paintAll(); renderAll(); }
+      if (first) enterChat(); else { toast(outbox.length ? 'Reconectado · enviando mensajes…' : 'Reconectado'); paintAll(); renderAll(); flushOutbox(); }
       if (S.recKey) { const k = S.recKey; S.recKey = null; setTimeout(() => recoveryDlg(k), 700); }
       break;
     }
@@ -275,7 +307,7 @@ function leaveToHome(msg, noSend, forget) {
   if (!noSend) send({ type: 'leave' });
   const w = S.ws; S.ws = null; if (w) setTimeout(() => { try { w.close(); } catch {} }, 150);
   store.clear(); S.inChat = false; S.me = null; S.room = null; S.messages = []; S.users = [];
-  S.reply = null; S.edit = null; tray.length = 0; stopAudio();
+  S.reply = null; S.edit = null; tray.length = 0; outbox.length = 0; stopAudio();
   $$('.modal', layer).forEach((e) => e.remove()); closeFloating(); closeModal(); closeSide(); showConn(false);
   document.documentElement.dataset.theme = 'nexo'; S.away = 0; setTitle(); show('home');
   if (msg) setTimeout(() => toast(msg, { ms: 4200 }), 300);
@@ -489,13 +521,14 @@ function renderAll(keep) {
   msgsEl.textContent = '';
   if (!S.messages.length) { msgsEl.append(h('div', { class: 'empty' }, h('b', '👋'), 'La sala está lista. Comparte el código y rompe el hielo.')); return; }
   S.messages.forEach((m, i) => msgsEl.append(buildMsg(m, S.messages[i - 1])));
+  renderOutbox();
   if (!keep) scrollBottom(true);
 }
 function onMessage(m) {
   const wasBottom = nearBottom(), prev = S.messages[S.messages.length - 1];
   S.messages.push(m);
   const empty = $('.empty', msgsEl); if (empty) empty.remove();
-  msgsEl.append(buildMsg(m, prev));
+  msgsEl.append(buildMsg(m, prev)); if (outbox.length) renderOutbox();
   if (S.searchOpen) runSearch();
   const mine = m.uid === S.me.id;
   if (mine || wasBottom) scrollBottom(); else { if (!m.system) S.unread++; paintJump(); }
@@ -673,7 +706,7 @@ function mentionCheck() {
   pop.hidden = false;
 }
 function setReply(m) {
-  S.edit = null; S.reply = { id: m.id, name: m.name }; $('#rbName').textContent = `Respondiendo a ${m.name}`; $('#rbText').textContent = snip(m);
+  S.edit = null; S.reply = { id: m.id, name: m.name, snippet: snip(m).slice(0, 100) }; $('#rbName').textContent = `Respondiendo a ${m.name}`; $('#rbText').textContent = snip(m);
   $('#replybar').hidden = false; input.focus(); syncSend();
 }
 function startEdit(m) {
@@ -687,7 +720,14 @@ $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = input.value.trim();
   if (isMuted()) return toast('Estás silenciado');
-  if (!S.ws || S.ws.readyState !== 1) return toast('Sin conexión. Reintentando…');
+  if (offline() || outbox.length) { // sin conexion: el mensaje queda en cola y se envia al volver
+    if (S.edit) return toast('Sin conexión: no se puede editar ahora');
+    if (tray.length) return toast('Sin conexión: espera para enviar archivos');
+    if (!text) return;
+    const ref = S.reply && S.reply.id ? { id: S.reply.id, name: S.reply.name, snippet: S.reply.snippet || '' } : null;
+    queueMsg(text, ref); S.reply = null; $('#replybar').hidden = true;
+    input.value = ''; autosize(); input.focus(); stopTyping(); if (!S.ws) scheduleReconnect(true); return;
+  }
   if (S.edit) {
     if (!text) return toast('El mensaje no puede quedar vacío');
     send({ type: 'edit', id: S.edit.id, text }); cancelCompose(); return;
