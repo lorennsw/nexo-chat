@@ -104,7 +104,7 @@ function dropFile(id, room) {
   if (f) { release(f); files.delete(id); f.room.files.delete(id); }
   if (room && room.persistent && DB_READY) db.delFile(id).catch(logErr('db'));
 }
-setInterval(() => { const n = Date.now(); for (const f of [...files.values()]) if (!f.used && n - f.ts > 180000) dropFile(f.id); }, 30000).unref();
+setInterval(() => { const n = Date.now(); for (const f of [...files.values()]) if (!f.used && n - f.ts > 900000) dropFile(f.id); }, 30000).unref();
 
 const jsonRes = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...SEC }); res.end(JSON.stringify(obj)); };
 const persistFile = () => L.persistFile || (db.filesBackend() !== 'postgres' ? 25 : 5) * MB;

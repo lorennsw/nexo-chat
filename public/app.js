@@ -215,6 +215,29 @@ function flushOutbox() {
   })();
 }
 function paintConn() { const sp = $('#conn span'); if (sp) sp.textContent = outbox.length ? `Sin conexión · ${outbox.length} por enviar` : 'Reconectando…'; }
+/* Entrega fiable de adjuntos: espera el eco del servidor y, si no llega, reintenta (volviendo a subir si hace falta) */
+const waiting = new Map(); // id de archivo -> resolver('ok' | 'gone')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function deliver(it, text, replyTo) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (!it.att) { // el servidor ya no tiene el archivo: se vuelve a subir el original
+      try { const blob = await shrink(it.file); it.att = await upload(blob, { name: blob.name || it.name }); } catch { await sleep(800); continue; }
+    }
+    for (let i = 0; i < 20 && offline() && S.inChat; i++) await sleep(750); // espera a reconectar
+    if (offline()) return false;
+    const id = it.att.id;
+    const res = await new Promise((resolve) => {
+      const t = setTimeout(() => { waiting.delete(id); resolve('timeout'); }, 9000);
+      waiting.set(id, (v) => { clearTimeout(t); waiting.delete(id); resolve(v); });
+      send({ type: 'msg', text, att: id, dur: it.dur, replyTo });
+    });
+    if (res === 'ok') return true;
+    if (res === 'gone') { it.att = null; continue; }
+    await sleep(1500); // sin eco: ¿llegó y se perdió la respuesta? se mira en el historial
+    if (S.messages.some((m) => m.att && m.att.id === id)) return true;
+  }
+  return false;
+}
 const send = (o) => { if (S.ws && S.ws.readyState === 1) { S.ws.send(JSON.stringify(o)); return true; } return false; };
 
 let pending = null;
@@ -276,7 +299,7 @@ function handle(m) {
       if (pending) { pending.reject(Object.assign(new Error(m.message), { code: m.code })); pending = null; }
       else toast(m.message);
       break;
-    case 'notice': toast(m.text, { ms: 3600 }); break;
+    case 'notice': if (/archivo ya no est/i.test(m.text)) { [...waiting.values()].forEach((f) => f('gone')); break; } toast(m.text, { ms: 3600 }); break;
     case 'users': {
       S.users = m.users; const mu = myUser(); if (mu) S.me.name = mu.name;
       renderPeople(); paintMe(); renderMute(); refreshAvatars(); runHooks(); break;
@@ -529,6 +552,7 @@ function onMessage(m) {
   S.messages.push(m);
   const empty = $('.empty', msgsEl); if (empty) empty.remove();
   msgsEl.append(buildMsg(m, prev)); if (outbox.length) renderOutbox();
+  if (m.att && waiting.has(m.att.id)) waiting.get(m.att.id)('ok');
   if (S.searchOpen) runSearch();
   const mine = m.uid === S.me.id;
   if (mine || wasBottom) scrollBottom(); else { if (!m.system) S.unread++; paintJump(); }
@@ -737,9 +761,14 @@ $('#composer').addEventListener('submit', (e) => {
   if (!text && !ready.length) return;
   stopTyping();
   const replyTo = S.reply && S.reply.id;
-  if (ready.length) ready.forEach((t, i) => send({ type: 'msg', text: i ? '' : text, att: t.att.id, dur: t.dur, replyTo: i ? undefined : replyTo }));
-  else send({ type: 'msg', text, replyTo });
-  tray.splice(0).forEach((t) => t.url && URL.revokeObjectURL(t.url)); renderTray();
+  if (ready.length) {
+    ready.forEach((t, i) => deliver(t, i ? '' : text, i ? undefined : replyTo).then((okk) => {
+      if (okk) return t.url && URL.revokeObjectURL(t.url);
+      toast(`No se pudo enviar «${t.name}». Vuelve a intentarlo.`, { ms: 4500 });
+      if (S.inChat) { t.err = null; t.att = null; t.progress = 0; tray.push(t); renderTray(); startUpload(t); }
+    }));
+  } else send({ type: 'msg', text, replyTo });
+  tray.splice(0); renderTray();
   input.value = ''; S.reply = null; $('#replybar').hidden = true; $('#mentionPop').hidden = true; autosize(); input.focus();
 });
 $('#emojiBtn').onclick = (e) => emojiPicker(e.currentTarget, (em) => insertAtCaret(em), false);
@@ -859,7 +888,9 @@ async function openCamera() {
   use.onclick = () => { const f = new File([shot.blob], shot.name, { type: shot.blob.type }); close(); addFiles([f]); };
   function takePhoto() {
     if (!video.videoWidth) return;
-    const c = h('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext('2d').drawImage(video, 0, 0);
+    const c = h('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; const g = c.getContext('2d');
+    if (facing === 'user') { g.translate(c.width, 0); g.scale(-1, 1); } // la frontal se guarda tal como la ves, no al revés
+    g.drawImage(video, 0, 0);
     ov.classList.add('flash'); setTimeout(() => ov.classList.remove('flash'), 180);
     busy = true; c.toBlob((b) => { busy = false; b && review(b, `foto-${Date.now()}.jpg`, false); }, 'image/jpeg', 0.88);
   }
