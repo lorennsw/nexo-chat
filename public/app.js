@@ -10,7 +10,7 @@ const S = {
   ws: null, me: null, code: null, token: null, users: [], messages: [], room: null, limits: { file: 12 * 1048576 },
   unread: 0, away: 0, inChat: false, retry: 0, closing: false, rt: null,
   typingTimer: null, isTyping: false, reply: null, edit: null, pinIdx: 0, reports: [], hooks: new Set(),
-  av: null, installEv: null,
+  av: null, installEv: null, persist: false, more: false, loadingOlder: false, recKey: null,
 };
 const P = Object.assign({ sound: true, notif: 'all' }, JSON.parse(localStorage.getItem('nexo.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('nexo.prefs', JSON.stringify(P));
@@ -215,7 +215,7 @@ function scheduleReconnect(now) {
     const sess = store.get(); if (!S.inChat || !sess) return;
     try { await request({ type: 'join', code: sess.code, token: sess.token }); S.retry = 0; }
     catch (e) {
-      if (['missing', 'closed', 'banned', 'locked', 'full'].includes(e.code)) return leaveToHome('La sala ya no está disponible.');
+      if (['missing', 'closed', 'banned', 'locked', 'full'].includes(e.code)) return leaveToHome('La sala ya no está disponible.', true, e.code !== 'locked' && e.code !== 'full');
       scheduleReconnect();
     }
   }, delay);
@@ -231,10 +231,13 @@ function handle(m) {
       const first = !S.inChat;
       Object.assign(S, { me: m.me, code: m.code, token: m.token, users: m.users, messages: m.messages.slice(), room: m.room, reports: m.reports || [] });
       if (m.limits) S.limits = m.limits;
+      S.more = !!m.more; S.recKey = m.recoveryKey || null;
+      if (m.room.persistent) { saved.put(m.code, m.room.name, m.token); renderSaved(); }
       store.set({ code: m.code, token: m.token });
       S.retry = 0; S.closing = false; showConn(false);
       if (pending) { pending.resolve(m); pending = null; }
       if (first) enterChat(); else { toast('Reconectado'); paintAll(); renderAll(); }
+      if (S.recKey) { const k = S.recKey; S.recKey = null; setTimeout(() => recoveryDlg(k), 700); }
       break;
     }
     case 'error':
@@ -246,8 +249,10 @@ function handle(m) {
       S.users = m.users; const mu = myUser(); if (mu) S.me.name = mu.name;
       renderPeople(); paintMe(); renderMute(); refreshAvatars(); runHooks(); break;
     }
+    case 'older': onOlder(m); break;
     case 'room': {
       const old = new Set(S.room ? S.room.pinned : []); S.room = m.room;
+      if (m.room.persistent) { const sv = saved.get(S.code); if (sv && sv.name !== m.room.name) saved.put(S.code, m.room.name, sv.token); }
       renderRoom(); runHooks();
       for (const id of new Set([...old, ...m.room.pinned])) if (old.has(id) !== m.room.pinned.includes(id)) rerender(id);
       break;
@@ -257,14 +262,15 @@ function handle(m) {
     case 'message': onMessage(m.message); break;
     case 'msgupdate': onUpdate(m.message); break;
     case 'report': S.reports.push(m.report); renderRoom(); runHooks(); toast(`🚩 Nueva denuncia: ${m.report.target.name}`); break;
-    case 'kicked': leaveToHome('Has sido expulsado de la sala.', true); break;
-    case 'closed': leaveToHome(({ owner: 'El propietario ha cerrado la sala.', expired: 'La sala ha caducado.', empty: 'La sala se ha cerrado.' })[m.reason] || 'La sala se ha cerrado.', true); break;
+    case 'kicked': leaveToHome('Has sido expulsado de la sala.', true, true); break;
+    case 'closed': leaveToHome(({ owner: 'El propietario ha cerrado la sala.', expired: 'La sala ha caducado.', empty: 'La sala se ha cerrado.' })[m.reason] || 'La sala se ha cerrado.', true, m.reason === 'owner'); break;
     case 'left': break;
   }
 }
 const runHooks = () => S.hooks.forEach((f) => { try { f(); } catch {} });
 
-function leaveToHome(msg, noSend) {
+function leaveToHome(msg, noSend, forget) {
+  if (forget && S.code) saved.del(S.code);
   S.closing = true; stopPing(); clearTimeout(S.rt); S.rt = null; clearInterval(S.expT);
   if (!noSend) send({ type: 'leave' });
   const w = S.ws; S.ws = null; if (w) setTimeout(() => { try { w.close(); } catch {} }, 150);
@@ -306,6 +312,8 @@ function renderRoom() {
 }
 function renderExpiry() {
   const el = $('#expPill'), r = S.room;
+  if (r && r.persistent) { el.hidden = false; el.className = 'exp perm'; el.textContent = '♾️ Permanente'; return; }
+  el.className = 'exp';
   if (!r || !r.expiresAt) { el.hidden = true; return; }
   const left = r.expiresAt - Date.now(); el.hidden = false;
   const mins = Math.max(0, Math.ceil(left / 60000));
@@ -359,7 +367,23 @@ function paintJump() {
   $('#jump').classList.toggle('show', !nearBottom());
   $('#jumpN').textContent = S.unread ? `${S.unread} nuevo${S.unread > 1 ? 's' : ''}` : 'Ir al final';
 }
-msgsEl.addEventListener('scroll', () => { if (nearBottom()) S.unread = 0; paintJump(); });
+msgsEl.addEventListener('scroll', () => {
+  if (nearBottom()) S.unread = 0; paintJump();
+  if (msgsEl.scrollTop < 80 && S.more && !S.loadingOlder && S.inChat) {
+    const first = S.messages[0]; if (!first) return;
+    S.loadingOlder = true; send({ type: 'older', before: first.ts });
+    setTimeout(() => { S.loadingOlder = false; }, 4000);
+  }
+});
+function onOlder(m) {
+  S.loadingOlder = false; S.more = !!m.more;
+  const have = new Set(S.messages.map((x) => x.id)), add = m.messages.filter((x) => !have.has(x.id));
+  if (!add.length) return;
+  const fromBottom = msgsEl.scrollHeight - msgsEl.scrollTop;
+  S.messages = add.concat(S.messages);
+  renderAll(true); msgsEl.style.scrollBehavior = 'auto'; msgsEl.scrollTop = msgsEl.scrollHeight - fromBottom; msgsEl.style.scrollBehavior = '';
+  renderPin();
+}
 $('#jump').onclick = () => scrollBottom();
 
 function snip(m) {
@@ -419,8 +443,9 @@ function pollView(m) {
 
 function attView(m) {
   const a = m.att;
-  if (a.kind === 'image') return h('div', { class: 'md' }, h('img', { src: `/f/${a.id}`, alt: a.name, loading: 'lazy', data: { a: 'img' } }));
-  if (a.kind === 'video') return h('div', { class: 'md' }, h('video', { src: `/f/${a.id}#t=0.1`, controls: true, preload: 'metadata', playsinline: true }));
+  const gone = (e) => { const w = e.target.closest('.md'); if (w) w.replaceChildren(h('div', { class: 'txt', style: 'opacity:.7;font-style:italic;padding:6px', text: '📎 Archivo no disponible' })); };
+  if (a.kind === 'image') return h('div', { class: 'md' }, h('img', { src: `/f/${a.id}`, alt: a.name, loading: 'lazy', data: { a: 'img' }, on: { error: gone } }));
+  if (a.kind === 'video') return h('div', { class: 'md' }, h('video', { src: `/f/${a.id}#t=0.1`, controls: true, preload: 'metadata', playsinline: true, on: { error: gone } }));
   if (a.kind === 'audio') return audioPlayer(a);
   return h('a', { class: 'fcard', href: `/f/${a.id}?dl=1`, download: a.name }, h('div', { class: 'fi' }, ic('file')), h('div', null, h('b', { text: a.name }), h('small', { text: bytes(a.size) })), ic('down2'));
 }
@@ -460,11 +485,11 @@ function buildMsg(m, prev) {
   if (mine) el.append(wrap); else el.append(av, wrap);
   return el;
 }
-function renderAll() {
+function renderAll(keep) {
   msgsEl.textContent = '';
   if (!S.messages.length) { msgsEl.append(h('div', { class: 'empty' }, h('b', '👋'), 'La sala está lista. Comparte el código y rompe el hielo.')); return; }
   S.messages.forEach((m, i) => msgsEl.append(buildMsg(m, S.messages[i - 1])));
-  scrollBottom(true);
+  if (!keep) scrollBottom(true);
 }
 function onMessage(m) {
   const wasBottom = nearBottom(), prev = S.messages[S.messages.length - 1];
@@ -809,6 +834,13 @@ function toggleRow(title, sub, on, fn) {
   tg.onclick = () => { const v = !tg.classList.contains('on'); tg.classList.toggle('on', v); tg.setAttribute('aria-checked', String(v)); fn(v); };
   return h('div', { class: 'set' }, h('div', null, h('b', { text: title }), sub && h('small', { text: sub })), tg);
 }
+function recoveryDlg(key) {
+  const d = sheet({ icon: 'lock', title: 'Guarda tu clave de recuperación', sub: 'Es la única forma de recuperar la propiedad de esta sala si pierdes este navegador. Solo se muestra ahora y no se puede volver a ver.', wide: false });
+  d.body.append(h('div', { class: 'keybox', text: key }),
+    h('div', { class: 'm-actions', style: 'margin-top:16px' },
+      h('button', { class: 'btn soft', type: 'button', on: { click: () => copy(key, 'Clave copiada') } }, ic('copy'), 'Copiar'),
+      h('button', { class: 'btn primary', type: 'button', on: { click: d.close } }, 'La he guardado')));
+}
 function settingsDlg() {
   const d = sheet({ icon: 'gear', title: 'Ajustes', sub: 'Tu perfil y preferencias. Solo existen mientras dura la sesión.' });
   const body = d.body, u = myUser();
@@ -859,11 +891,19 @@ function groupDlg() {
     // duración y acceso
     const left = r.expiresAt ? r.expiresAt - Date.now() : 0, mins = Math.max(0, Math.ceil(left / 60000));
     const status = r.expiresAt ? `La sala se cierra en ${mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min' : mins + ' min'}` : 'Sin límite: se cierra cuando todos salen';
-    b.append(h('h3', 'Duración y acceso'), h('div', { class: 'set' }, h('div', null, h('b', 'Duración de la sala'), h('small', status)),
+    b.append(h('h3', 'Duración y acceso'), !r.persistent && h('div', { class: 'set' }, h('div', null, h('b', 'Duración de la sala'), h('small', status)),
       adm && h('select', { class: 'inp', style: 'width:auto', 'aria-label': 'Cambiar duración', on: { change: (e) => { if (e.target.value !== '') send({ type: 'room', duration: +e.target.value }); } } },
         h('option', { value: '', text: 'Cambiar…' }), ...[['0', 'Sin límite'], ['3600000', '1 hora'], ['21600000', '6 horas'], ['86400000', '24 horas'], ['259200000', '3 días']].map(([v, l]) => h('option', { value: v, text: l })))));
     if (adm) b.append(toggleRow('Bloquear sala', 'Nadie nuevo podrá entrar con el código', r.locked, (v) => send({ type: 'room', locked: v })));
     else if (r.locked) b.append(h('p', { class: 'hint', text: '🔒 La sala está bloqueada para nuevos participantes.' }));
+    // contraseña
+    const pw = h('input', { class: 'inp', type: 'password', maxlength: 64, placeholder: r.hasPass ? 'Nueva contraseña' : 'Contraseña (mín. 4)', autocomplete: 'new-password', 'aria-label': 'Contraseña de la sala' });
+    if (adm) {
+      b.append(h('h3', 'Contraseña'), h('p', { class: 'hint', text: r.hasPass ? '🔑 La sala tiene contraseña: quien entre con el código deberá escribirla.' : 'Sin contraseña: cualquiera con el código puede entrar.' }),
+        h('div', { class: 'pwrow' }, pw, h('button', { class: 'btn soft sm', type: 'button', on: { click: () => { if (pw.value.length < (r.persistent ? 6 : 4)) return toast(`Mínimo ${r.persistent ? 6 : 4} caracteres`); send({ type: 'room', pass: pw.value }); pw.value = ''; toast('Contraseña guardada'); } } }, r.hasPass ? 'Cambiar' : 'Poner'),
+          r.hasPass && !r.persistent && h('button', { class: 'btn ghost sm', type: 'button', on: { click: () => send({ type: 'room', pass: '' }) } }, 'Quitar')));
+    } else if (r.hasPass) b.append(h('p', { class: 'hint', text: '🔑 Esta sala está protegida con contraseña.' }));
+    if (r.persistent) b.append(h('p', { class: 'hint', text: '♾️ Sala permanente: el historial se guarda en la base de datos y no caduca.' }));
     // fijados
     const pins = pinnedMsgs();
     if (pins.length) { b.append(h('h3', 'Mensajes fijados')); pins.forEach((m) => b.append(h('button', { class: 'rep', type: 'button', style: 'display:block;width:100%;text-align:left;background:rgba(255,255,255,.04);border-color:var(--line)', on: { click: () => { d.close(); jumpTo(m.id); } } }, h('b', { style: 'color:var(--violet)', text: m.name }), h('q', { text: snip(m).slice(0, 120) })))); }
@@ -879,7 +919,7 @@ function groupDlg() {
           rp.snippet && h('q', { text: rp.snippet }), rp.note && h('q', { text: rp.note }), acts));
       }
     }
-    if (isOwner()) b.append(h('h3', 'Zona de peligro'), h('button', { class: 'btn danger full', type: 'button', on: { click: async () => { if (await confirmDlg({ title: '¿Cerrar la sala para todos?', sub: 'Todos serán expulsados y el historial y los archivos se eliminarán.', ok: 'Cerrar sala', danger: true, icon: 'lock' })) { d.close(); send({ type: 'close' }); } } } }, ic('lock'), 'Cerrar sala para todos'));
+    if (isOwner()) b.append(h('h3', 'Zona de peligro'), h('button', { class: 'btn danger full', type: 'button', on: { click: async () => { if (await confirmDlg({ title: r.persistent ? '¿Borrar la sala para siempre?' : '¿Cerrar la sala para todos?', sub: r.persistent ? 'Se eliminarán de la base de datos la sala, todo su historial y sus archivos. No se puede deshacer.' : 'Todos serán expulsados y el historial y los archivos se eliminarán.', ok: r.persistent ? 'Borrar para siempre' : 'Cerrar sala', danger: true, icon: 'lock' })) { d.close(); send({ type: 'close' }); } } } }, ic('lock'), r.persistent ? 'Borrar sala para siempre' : 'Cerrar sala para todos'));
   };
   render(); d.onRefresh(() => { const a = document.activeElement; if (a && d.body.contains(a) && /INPUT|SELECT/.test(a.tagName)) return; render(); });
 }
@@ -904,7 +944,7 @@ $('#copyLink').onclick = $('#shareTop').onclick = shareLink;
 const modal = $('#modal'), form = $('#mForm'), inCode = $('#inCode'), inName = $('#inName'), mErr = $('#mErr');
 let mode = null;
 const MODES = {
-  create: { ico: '#i-plus', title: 'Crear un chat', sub: 'Elige cómo quieres que te vean. Generaremos un código único.', ok: 'Crear sala', code: false, name: true, create: true },
+  create: { ico: '#i-plus', title: 'Crear un chat', sub: 'Elige cómo quieres que te vean. Generaremos un código único.', ok: 'Crear sala', code: false, name: true, create: true, pass: true },
   join: { ico: '#i-key', title: 'Unirme a un chat', sub: 'Introduce el código de 6 dígitos que te han pasado.', ok: 'Entrar', code: true, name: true },
   leave: { ico: '#i-out', title: '¿Abandonar el grupo?', sub: 'Saldrás de la sala. Si quedas solo, la sala se cerrará y el historial desaparecerá.', ok: 'Abandonar', code: false, name: false },
 };
@@ -914,13 +954,25 @@ function openModal(m, prefill = {}) {
   mode = m; const c = MODES[m];
   $('#mIco use').setAttribute('href', c.ico);
   $('#mTitle').textContent = c.title; $('#mSub').textContent = c.sub; $('#mOk').textContent = c.ok;
-  $('#fCode').hidden = !c.code; $('#fName').hidden = !c.name; $('#fGroup').hidden = !c.create; $('#fDur').hidden = !c.create;
+  $('#fCode').hidden = !c.code; $('#fName').hidden = !c.name; $('#fGroup').hidden = !c.create;
+  setPerm(false); $('#fPerm').hidden = !(c.create && S.persist);
+  $('#fPass').hidden = !(c.pass || prefill.pass); $('#fKey').hidden = true; $('#inPass').value = ''; $('#inKey').value = '';
+  $('#passHint').textContent = c.create ? '(opcional)' : '(esta sala la requiere)'; $('#keyLink').hidden = m !== 'join';
   inCode.value = prefill.code ? fmtCode(prefill.code) : ''; inName.value = localStorage.getItem('nexo.name') || '';
   $('#mOk').classList.toggle('primary', m !== 'leave'); $('#mOk').classList.toggle('danger', m === 'leave');
   paintAvPick(); clearErr(); modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false');
   setTimeout(() => (c.code && !prefill.code ? inCode : c.name ? inName : $('#mOk')).focus(), 120);
   if (m === 'create' || m === 'join') askNotifPermission();
 }
+let perm = false;
+function setPerm(on) {
+  perm = on; $('#permTg').classList.toggle('on', on); $('#permTg').setAttribute('aria-checked', String(on));
+  $('#fDur').hidden = on || mode !== 'create';
+  $('#passHint').textContent = mode === 'create' ? (on ? '(obligatoria, mín. 6)' : '(opcional)') : '(esta sala la requiere)';
+  $('#inPass').placeholder = on ? 'Mínimo 6 caracteres' : 'Sin contraseña';
+}
+$('#permTg').onclick = () => setPerm(!perm);
+$('#keyLink').onclick = () => { $('#fKey').hidden = false; $('#fPass').hidden = true; $('#keyLink').hidden = true; $('#inKey').focus(); };
 function closeModal() { modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); $('#mOk').disabled = false; }
 function showErr(t) { mErr.textContent = t; mErr.classList.remove('show'); void mErr.offsetWidth; mErr.classList.add('show'); }
 function clearErr() { mErr.classList.remove('show'); }
@@ -934,16 +986,25 @@ inName.addEventListener('input', clearErr);
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = inName.value.trim(), code = inCode.value.replace(/\D/g, '');
-  if (mode === 'leave') { stopTyping(); leaveToHome('Has salido del grupo'); return; }
+  if (mode === 'leave') { stopTyping(); leaveToHome('Has salido del grupo', false, true); return; }
   if (!name) { showErr('Escribe un nombre o apodo.'); inName.focus(); return; }
   if (mode === 'join' && code.length !== 6) { showErr('El código debe tener 6 dígitos.'); inCode.focus(); return; }
+  const pass = $('#inPass').value, key = $('#inKey').value.trim();
+  if (mode === 'create' && perm && pass.length < 6) { showErr('Una sala permanente necesita una contraseña de al menos 6 caracteres.'); $('#inPass').focus(); return; }
+  if (mode === 'create' && pass && pass.length < 4) { showErr('La contraseña debe tener al menos 4 caracteres.'); $('#inPass').focus(); return; }
   localStorage.setItem('nexo.name', name);
   $('#mOk').disabled = true;
   try {
+    const sv = mode === 'join' && saved.get(code);
     await request(mode === 'create'
-      ? { type: 'create', name, group: $('#inGroup').value.trim(), duration: +$('#inDur').value, av: S.av }
-      : { type: 'join', code, name, av: S.av });
-  } catch (err) { $('#mOk').disabled = false; showErr(err.message); if (err.code === 'name') inName.focus(); else if (mode === 'join') inCode.focus(); }
+      ? { type: 'create', name, group: $('#inGroup').value.trim(), duration: +$('#inDur').value, av: S.av, pass, persistent: perm }
+      : { type: 'join', code, name, av: S.av, pass, key, token: sv ? sv.token : undefined });
+  } catch (err) {
+    $('#mOk').disabled = false; showErr(err.message);
+    if (err.code === 'pass' || err.code === 'badpass') { $('#fPass').hidden = false; $('#fKey').hidden = true; $('#inPass').focus(); }
+    else if (err.code === 'badkey') $('#inKey').focus();
+    else if (err.code === 'name') inName.focus(); else if (mode === 'join') inCode.focus();
+  }
 });
 $('#leaveBtn').onclick = () => { closeSide(); openModal('leave'); };
 $('#brandLink').onclick = (e) => { e.preventDefault(); $('#leaveBtn').click(); };
@@ -961,9 +1022,31 @@ addEventListener('appinstalled', () => { S.installEv = null; $('#installBtn').hi
 async function installApp() { const ev = S.installEv; if (!ev) return; ev.prompt(); await ev.userChoice.catch(() => {}); S.installEv = null; $('#installBtn').hidden = true; }
 $('#installBtn').onclick = installApp;
 
+/* ---------- salas permanentes guardadas en este navegador ---------- */
+const saved = {
+  all() { try { return JSON.parse(localStorage.getItem('nexo.saved') || '[]'); } catch { return []; } },
+  put(code, name, token) { const l = saved.all().filter((x) => x.code !== code); l.unshift({ code, name, token }); localStorage.setItem('nexo.saved', JSON.stringify(l.slice(0, 12))); },
+  del(code) { localStorage.setItem('nexo.saved', JSON.stringify(saved.all().filter((x) => x.code !== code))); },
+  get(code) { return saved.all().find((x) => x.code === code); },
+};
+function renderSaved() {
+  const box = $('#saved'), l = saved.all(); box.hidden = !l.length; box.textContent = '';
+  if (!l.length) return;
+  box.append(h('h4', 'Tus salas permanentes'), h('div', { class: 'list' }, l.map((r) => h('button', { type: 'button', on: { click: () => openSaved(r) } },
+    h('div', { class: 'si', text: r.name ? initial(r.name) : '#' }), h('div', null, h('b', { text: r.name || 'Sala ' + fmtCode(r.code) }), h('small', { text: fmtCode(r.code) }))))));
+}
+async function openSaved(r) {
+  try { await request({ type: 'join', code: r.code, token: r.token }); }
+  catch (e) {
+    if (['missing', 'closed', 'banned'].includes(e.code)) { saved.del(r.code); renderSaved(); toast(e.code === 'banned' ? 'Has sido expulsado de esa sala.' : 'Esa sala ya no existe.'); }
+    else toast(e.message);
+  }
+}
+
 /* ---------- arranque ---------- */
 (async function init() {
-  syncSend();
+  syncSend(); renderSaved();
+  try { S.persist = !!(await (await fetch('/api/config')).json()).persist; } catch {}
   const sess = store.get();
   const urlCode = (new URLSearchParams(location.search).get('c') || '').replace(/\D/g, '').slice(0, 6);
   if (sess && (!urlCode || urlCode === sess.code)) {
@@ -977,6 +1060,7 @@ $('#installBtn').onclick = installApp;
       if (r.status === 'closed') showErr('Esta sala ya está cerrada.');
       else if (r.status === 'missing') showErr('No existe ninguna sala con ese código.');
       else if (r.status === 'locked') showErr('Esta sala está bloqueada: no admite nuevos participantes.');
+      else if (r.pass) { $('#fPass').hidden = false; $('#passHint').textContent = '(esta sala la requiere)'; }
     } catch {}
   }
 })();

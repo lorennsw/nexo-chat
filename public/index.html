@@ -82,6 +82,8 @@
       <button class="btn ghost lg" data-open="join"><svg><use href="#i-key"/></svg>Unirme a un chat</button>
     </div>
 
+    <div class="saved" id="saved" hidden></div>
+
     <div class="mock" aria-hidden="true">
       <div class="mock-top"><b>Viaje a Lisboa 🌴</b><span><i class="dot"></i> 4 en línea</span></div>
       <div class="mb in"><em>Marta</em>¿Quién trae el altavoz?<time>21:03</time></div>
@@ -207,10 +209,22 @@
         <label for="inName">Tu nombre o apodo</label>
         <div class="namerow"><button type="button" class="avpick" id="avPick" title="Cambiar avatar"></button><input id="inName" maxlength="20" placeholder="Ej. Lucía" autocapitalize="words"></div>
       </div>
+      <div class="field" id="fPass">
+        <label for="inPass">Contraseña <small id="passHint">(opcional)</small></label>
+        <input id="inPass" type="password" maxlength="64" autocomplete="new-password" placeholder="Sin contraseña">
+      </div>
+      <div class="field" id="fKey" hidden>
+        <label for="inKey">Clave de recuperación del propietario</label>
+        <input id="inKey" maxlength="40" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" class="keyin">
+      </div>
       <div class="field" id="fDur">
         <label for="inDur">Duración de la sala</label>
         <select id="inDur"><option value="0">Hasta que se vacíe</option><option value="3600000">1 hora</option><option value="21600000">6 horas</option><option value="86400000">24 horas</option><option value="259200000">3 días</option></select>
       </div>
+      <div class="field" id="fPerm" hidden>
+        <div class="set"><div><b>Sala permanente</b><small>Se guarda para siempre. Exige contraseña (mín. 6).</small></div><button type="button" class="tg" id="permTg" role="switch" aria-checked="false" aria-label="Sala permanente"></button></div>
+      </div>
+      <button type="button" class="lnk" id="keyLink" hidden>Soy el propietario: usar mi clave de recuperación</button>
       <div class="err" id="mErr" role="alert"></div>
       <div class="m-actions">
         <button type="button" class="btn ghost" id="mCancel">Cancelar</button>

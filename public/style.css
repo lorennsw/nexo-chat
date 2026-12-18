@@ -426,3 +426,23 @@ select{font:inherit;color:inherit}
 .top-info small{display:flex}
 .fcard small{color:inherit}
 @media(max-width:760px){#topCode{display:none}.top{gap:8px;padding-left:10px;padding-right:10px}.gav{width:38px;height:38px}}
+
+/* contraseña, salas permanentes */
+.keyin{font-family:var(--disp);letter-spacing:.08em;text-transform:uppercase}
+#keyLink{display:block;margin:0 0 12px}
+.saved{margin-top:26px;max-width:520px}
+.saved h4{font-size:.76rem;text-transform:uppercase;letter-spacing:.09em;color:var(--mute);font-weight:600;margin-bottom:10px}
+.saved .list{display:flex;flex-wrap:wrap;gap:8px}
+.saved button{display:flex;align-items:center;gap:10px;padding:8px 14px 8px 8px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line2);transition:.25s var(--ease);text-align:left}
+.saved button:hover{border-color:rgba(var(--ac),.6);transform:translateY(-2px);background:rgba(255,255,255,.08)}
+.saved .si{width:34px;height:34px;border-radius:11px;background:var(--grad);display:grid;place-items:center;font-weight:700;overflow:hidden}
+.saved b{display:block;font-size:.9rem;line-height:1.2}.saved small{color:var(--mute);font-size:.74rem}
+.keybox{padding:16px;border-radius:16px;background:rgba(0,0,0,.35);border:1px dashed rgba(251,191,36,.5);font-family:var(--disp);font-size:1.25rem;letter-spacing:.08em;text-align:center;font-weight:600;word-break:break-all;user-select:all}
+.exp.perm{background:rgba(var(--ac),.16);color:#c4b5fd}
+.pwrow{display:flex;gap:8px;margin-top:10px}.pwrow .inp{flex:1}
+@media(max-width:760px){
+  .sheet .m-actions{position:sticky;bottom:calc(-24px - env(safe-area-inset-bottom));margin:10px -4px 0;padding:12px 4px calc(24px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(16,16,27,0),#10101b 28%);z-index:2}
+  .sheet{padding-top:26px}.sheet .m-ico{width:46px;height:46px;margin-bottom:12px}.sheet p{margin-bottom:14px}
+}
+.sheet{max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}
+@media(max-width:760px){.keybox{font-size:1rem;letter-spacing:.03em;padding:14px 8px}}

@@ -6,3 +6,7 @@ services:
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /
+    envVars:
+      # Opcional: cadena de conexión de Neon. Sin ella, Nexo funciona solo con salas temporales.
+      - key: DATABASE_URL
+        sync: false

@@ -22,8 +22,20 @@ npm start   # http://localhost:3000
 
 Variables opcionales: `MAX_FILE_MB` (12), `MAX_ROOM_MB` (80), `MAX_TOTAL_MB` (300, ajusta a la RAM del plan).
 
+## Salas permanentes (Neon / PostgreSQL)
+Con una base de datos conectada aparece la opción **Sala permanente**: la sala, sus mensajes, encuestas, fijados, ajustes, miembros y archivos pequeños se guardan en PostgreSQL y sobreviven a reinicios y despliegues. Sin `DATABASE_URL`, Nexo sigue funcionando con salas temporales.
+
+1. Crea un proyecto en [neon.com](https://neon.com) y copia la cadena de conexión (**Connect → Pooled connection**).
+2. En Render: servicio `nexo-chat` → **Environment** → añade `DATABASE_URL` con esa cadena.
+3. Redespliega. Las tablas (`nexo_rooms`, `nexo_messages`, `nexo_files`) se crean solas.
+
+- **Contraseña:** cualquier sala puede tenerla (se guarda como hash scrypt con sal); en las permanentes es obligatoria.
+- **Clave de recuperación:** se muestra una vez al crear una sala permanente y devuelve la propiedad si pierdes el navegador.
+- **Identidad:** el servidor guarda solo el hash del token de cada miembro. El navegador recuerda tus salas permanentes ("Tus salas permanentes" en el inicio).
+- **Archivos:** en salas permanentes van a la base de datos con tope bajo (`PERSIST_FILE_MB`, `PERSIST_ROOM_MB`) para no agotar el plan gratuito. El propietario puede borrar la sala y todo su contenido.
+
 ## Seguridad y privacidad
-- Sin cuentas ni base de datos: todo está en memoria y se borra al cerrarse la sala (mensajes, archivos, denuncias).
+- Sin cuentas. Las salas temporales viven solo en memoria y se borran al cerrarse; las permanentes (opcionales) se guardan en tu base de datos hasta que el propietario las borre. Las denuncias nunca se guardan.
 - No hay claves ni secretos en el proyecto. Las IP solo se usan en memoria para los límites de ritmo y para las expulsiones (como hash con sal por sala); nunca se envían a otros usuarios.
 - Acceso a salas: límite de intentos de código por IP, sala bloqueable, expulsión por token + IP, comprobación de `Origin` en el WebSocket.
 - Permisos en el servidor: el propietario cierra la sala y degrada administradores; los administradores fijan, moderan miembros, cambian ajustes y ven las denuncias; los miembros solo gestionan lo suyo.
