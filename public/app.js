@@ -734,6 +734,13 @@ input.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && (S.reply || S.edit)) { cancelCompose(); return; }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !COARSE) { e.preventDefault(); $('#composer').requestSubmit(); }
 });
+document.addEventListener('keydown', (e) => { // con adjuntos en la bandeja, Enter envia aunque el foco no este en el cuadro de texto
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !S.inChat || !tray.length) return;
+  const a = document.activeElement, tag = a && a.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'SELECT' || (a && a.isContentEditable)) return;
+  if (document.querySelector('.modal.open, .cam, .lightbox')) return;
+  e.preventDefault(); $('#composer').requestSubmit();
+});
 function mentionCheck() {
   const pop = $('#mentionPop'), before = input.value.slice(0, input.selectionStart);
   const m = /(?:^|\s)@([^\s@]{0,20})$/.exec(before);
@@ -833,6 +840,7 @@ function addFiles(list) {
     const it = { file: f, name: f.name || 'archivo', size: f.size, progress: 0, att: null, err: null, url: /^(image|video)\//.test(f.type) ? URL.createObjectURL(f) : null };
     tray.push(it); renderTray(); startUpload(it);
   }
+  if (!COARSE) setTimeout(() => input.focus(), 50);
 }
 function startUpload(it) {
   it.ready = (async () => {
@@ -884,7 +892,10 @@ async function openCamera() {
   document.body.append(ov); requestAnimationFrame(() => ov.classList.add('open'));
   const stop = () => { clearInterval(timer); if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); } if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; };
   const close = () => { stop(); if (shot && shot.url) URL.revokeObjectURL(shot.url); document.removeEventListener('keydown', onKey); ov.classList.remove('open'); setTimeout(() => ov.remove(), 250); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+    else if (e.key === 'Enter' && !e.repeat && !(e.target && e.target.tagName === 'BUTTON')) { e.preventDefault(); if (shot) use.click(); else shutter.click(); }
+  };
   document.addEventListener('keydown', onKey);
   const setHint = (t) => { hint.textContent = t || ''; hint.hidden = !t; };
   async function start() {
