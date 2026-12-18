@@ -8,6 +8,9 @@
  */
 const url = process.env.DATABASE_URL || '';
 const r2 = require('./r2');
+const supa = require('./supa');
+const store = r2.enabled ? r2 : supa; // R2 tiene prioridad; si no, Supabase Storage
+const storeName = r2.enabled ? 'r2' : 'supabase';
 let useR2 = false; // true cuando Cloudflare R2 está configurado y responde
 const MAX_STORED_MSGS = +process.env.MAX_STORED_MESSAGES || 20000; // por sala
 
@@ -50,9 +53,9 @@ async function init() {
   pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 10000, connectionTimeoutMillis: 15000, keepAlive: true, ssl: local ? false : true });
   pool.on('error', (e) => console.error('[db]', e.message));
   for (const sql of SCHEMA) await pool.query(sql);
-  if (r2.enabled) {
-    try { useR2 = await r2.init(); console.log('[r2] Cloudflare R2 listo: archivos de salas permanentes en el bucket', r2.BUCKET); }
-    catch (e) { useR2 = false; console.error('[r2] desactivado, los archivos se guardarán en PostgreSQL:', e.message); }
+  if (store.enabled) {
+    try { useR2 = await store.init(); console.log(`[${storeName}] almacenamiento listo: archivos de salas permanentes en el bucket`, store.BUCKET); }
+    catch (e) { useR2 = false; console.error(`[${storeName}] desactivado, los archivos se guardarán en PostgreSQL:`, e.message); }
   }
   return true;
 }
@@ -70,7 +73,7 @@ async function saveRoom(r) {
 async function deleteRoom(code) { // borrado definitivo: mensajes, metadatos y bytes (también en R2)
   const ids = useR2 ? (await q(`select id from nexo_files where room=$1`, [code])).rows.map((x) => x.id) : [];
   await q(`delete from nexo_rooms where code=$1`, [code]);
-  for (const id of ids) r2.del(id).catch((e) => console.error('[r2]', e.message));
+  for (const id of ids) store.del(id).catch((e) => console.error(`[${storeName}]`, e.message));
 }
 async function loadRoom(code, limit) {
   const r = await q(`select * from nexo_rooms where code=$1`, [code]);
@@ -98,20 +101,20 @@ async function trimMessages(room) { // tope de historial por sala
 
 /* ---------- archivos de salas permanentes: bytes en Cloudflare R2 (o en Postgres si no hay R2) ---------- */
 async function putFile(room, f) {
-  if (useR2) await r2.put(f.id, f.buf, f.mime);
+  if (useR2) await store.put(f.id, f.buf, f.mime);
   await q(`insert into nexo_files (id,room,mime,kind,name,size,data) values ($1,$2,$3,$4,$5,$6,$7) on conflict (id) do nothing`, [f.id, room, f.mime, f.kind, f.name, f.size, useR2 ? null : f.buf]);
 }
 async function getFile(id) {
   const r = await q(`select id,mime,kind,name,size,data from nexo_files where id=$1`, [id]);
   const row = r.rows[0]; if (!row) return null;
-  if (!row.data) row.data = await r2.get(id); // archivo guardado en R2
+  if (!row.data) row.data = await store.get(id); // archivo guardado en R2
   return row.data ? row : null;
 }
 async function delFile(id) {
   await q(`delete from nexo_files where id=$1`, [id]);
-  if (r2.enabled) r2.del(id).catch((e) => console.error('[r2]', e.message));
+  if (store.enabled) store.del(id).catch((e) => console.error(`[${storeName}]`, e.message));
 }
 async function roomStoredBytes(code) { return +(await q(`select coalesce(sum(size),0) as n from nexo_files where room=$1`, [code])).rows[0].n; }
-const filesBackend = () => (useR2 ? 'r2' : 'postgres');
+const filesBackend = () => (useR2 ? storeName : 'postgres');
 
 module.exports = { enabled, init, insertRoom, saveRoom, deleteRoom, loadRoom, roomInfo, upsertMessage, olderMessages, trimMessages, putFile, getFile, delFile, roomStoredBytes, filesBackend, MAX_STORED_MSGS };

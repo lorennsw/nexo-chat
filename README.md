@@ -34,6 +34,9 @@ Con una base de datos conectada aparece la opción **Sala permanente**: la sala,
 - **Identidad:** el servidor guarda solo el hash del token de cada miembro. El navegador recuerda tus salas permanentes ("Tus salas permanentes" en el inicio).
 - **Archivos:** sin R2 van a la base de datos con tope bajo (5 MB por archivo, 40 MB por sala; `PERSIST_FILE_MB`, `PERSIST_ROOM_MB`). Con Cloudflare R2 (ver abajo) suben a 25 MB por archivo y 1 GB por sala. El propietario puede borrar la sala y todo su contenido (también los objetos de R2).
 
+### Almacenamiento de archivos en Supabase Storage (opcional, sin tarjeta)
+Alternativa gratuita a R2 (1 GB, hasta 50 MB por archivo). En Render → **Environment** añade `SUPABASE_URL` (`https://<proyecto>.supabase.co`) y `SUPABASE_SECRET_KEY` (clave `sb_secret_...`, solo en el servidor). Opcional: `SUPABASE_BUCKET` (por defecto `nexo-files`, privado, se crea solo). Si hay R2 y Supabase a la vez, gana R2. `/api/config` mostrará `"files":"supabase"`.
+
 ### Almacenamiento de archivos en Cloudflare R2 (opcional)
 Con R2 configurado, los archivos de las salas permanentes se guardan en un bucket de R2 y Postgres solo guarda los metadatos. Si R2 no responde al arrancar, Nexo vuelve solo a guardarlos en Postgres.
 

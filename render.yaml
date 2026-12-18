@@ -17,3 +17,8 @@ services:
         sync: false
       - key: R2_BUCKET
         value: nexo-files
+      # Opcional: Supabase Storage para archivos de salas permanentes.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false

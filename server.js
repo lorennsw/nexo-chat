@@ -107,8 +107,8 @@ function dropFile(id, room) {
 setInterval(() => { const n = Date.now(); for (const f of [...files.values()]) if (!f.used && n - f.ts > 180000) dropFile(f.id); }, 30000).unref();
 
 const jsonRes = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...SEC }); res.end(JSON.stringify(obj)); };
-const persistFile = () => L.persistFile || (db.filesBackend() === 'r2' ? 25 : 5) * MB;
-const persistRoom = () => L.persistRoom || (db.filesBackend() === 'r2' ? 1024 : 40) * MB;
+const persistFile = () => L.persistFile || (db.filesBackend() !== 'postgres' ? 25 : 5) * MB;
+const persistRoom = () => L.persistRoom || (db.filesBackend() !== 'postgres' ? 1024 : 40) * MB;
 const fileLimit = (room, purpose) => (purpose === 'group' ? L.groupImg : room.persistent ? persistFile() : L.file);
 
 function handleUpload(req, res) {
