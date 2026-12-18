@@ -473,3 +473,10 @@ select{font:inherit;color:inherit}
 .msg.pend .bub{opacity:.62;filter:saturate(.7)}
 .msg.pend time svg{width:12px;height:12px;margin-right:3px;vertical-align:-2px}
 .conn{white-space:nowrap}
+.msg.pend .fcard{position:relative;overflow:hidden}
+/* adjunto enviandose mientras sube */
+.msg.pend .md{position:relative;overflow:hidden;border-radius:12px}
+.msg.pend .md img,.msg.pend .md video{opacity:.75;cursor:default}
+.upl{position:absolute;left:0;right:0;bottom:0;padding:18px 10px 8px;background:linear-gradient(transparent,rgba(0,0,0,.65));color:#fff;font-size:.78rem}
+.upl .ub{position:absolute;left:0;bottom:0;height:3px;background:#fff;transition:width .15s}
+.msg.pend .fcard .ut{display:none}

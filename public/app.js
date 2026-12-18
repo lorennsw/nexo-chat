@@ -184,19 +184,37 @@ function connect() {
   });
 }
 /* Mensajes escritos sin conexión: se guardan y se envían solos al reconectar */
-const outbox = []; let outN = 0, flushing = false;
+const outbox = [], sending = []; let outN = 0, flushing = false; // sending: adjuntos que se estan subiendo/enviando
 const offline = () => !S.ws || S.ws.readyState !== 1;
 function renderOutbox() {
   $$('.msg.pend', msgsEl).forEach((e) => e.remove());
-  if (!outbox.length || !S.me) return;
+  if ((!outbox.length && !sending.length) || !S.me) return;
   const empty = $('.empty', msgsEl); if (empty) empty.remove();
   let prev = S.messages[S.messages.length - 1];
+  for (const sd of sending) {
+    const it = sd.item, el = buildMsg({ id: sd.id, uid: S.me.id, name: S.me.name, av: S.me.av, text: sd.text, ts: sd.ts, replyTo: sd.replyTo, mentions: [], reactions: {} }, prev);
+    el.classList.add('pend'); el.dataset.sid = sd.id; el.removeAttribute('data-id'); const tl = $('.tools', el); if (tl) tl.remove();
+    const tm = $('time', el); if (tm) tm.prepend(ic('clock'));
+    const isImg = it.file.type.startsWith('image/'), isVid = it.file.type.startsWith('video/');
+    const media = it.url && (isImg || isVid)
+      ? h('div', { class: 'md' }, isImg ? h('img', { src: it.url, alt: '' }) : h('video', { src: it.url, muted: true, playsinline: true }))
+      : h('div', { class: 'fcard' }, h('div', { class: 'fi' }, ic('file')), h('div', null, h('b', { text: it.name }), h('small', { text: bytes(it.size || it.file.size) })));
+    media.append(h('div', { class: 'upl' }, h('span', { class: 'ut' }, it.att ? 'Enviando…' : `Subiendo ${Math.round((it.progress || 0) * 100)}%`), h('i', { class: 'ub', style: `width:${(it.att ? 1 : it.progress || 0) * 100}%` })));
+    $('.bub', el).insertBefore(media, $('.txt', el) || $('time', el));
+    msgsEl.append(el); prev = { uid: S.me.id, ts: sd.ts };
+  }
   for (const o of outbox) {
     const el = buildMsg({ id: o.id, uid: S.me.id, name: S.me.name, av: S.me.av, text: o.text, ts: o.ts, replyTo: o.replyTo, mentions: [], reactions: {} }, prev);
     el.classList.add('pend'); el.removeAttribute('data-id'); const t = $('.tools', el); if (t) t.remove();
     const tm = $('time', el); if (tm) tm.prepend(ic('clock'));
     msgsEl.append(el); prev = { uid: S.me.id, ts: o.ts };
   }
+}
+function paintSending(it) {
+  const sd = sending.find((x) => x.item === it); if (!sd) return;
+  const el = msgsEl.querySelector(`[data-sid="${sd.id}"]`); if (!el) return;
+  const t = $('.ut', el), b = $('.ub', el); if (!t || !b) return;
+  t.textContent = it.att ? 'Enviando…' : it.err ? 'Reintentando…' : `Subiendo ${Math.round((it.progress || 0) * 100)}%`; b.style.width = (it.att ? 1 : it.progress || 0) * 100 + '%';
 }
 function queueMsg(text, ref) {
   outbox.push({ id: 'p' + ++outN, text, ts: Date.now(), replyTo: ref || undefined, reply: ref ? ref.id : undefined });
@@ -219,9 +237,10 @@ function paintConn() { const sp = $('#conn span'); if (sp) sp.textContent = outb
 const waiting = new Map(); // id de archivo -> resolver('ok' | 'gone')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function deliver(it, text, replyTo) {
+  if (!it.att && it.ready) await it.ready; // aun se estaba subiendo: se envia en cuanto termine
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (!it.att) { // el servidor ya no tiene el archivo: se vuelve a subir el original
-      try { const blob = await shrink(it.file); it.att = await upload(blob, { name: blob.name || it.name }); } catch { await sleep(800); continue; }
+    if (!it.att) { // el servidor ya no tiene el archivo (o fallo la subida): se vuelve a subir el original
+      it.err = null; try { const blob = await shrink(it.file); it.att = await upload(blob, { name: blob.name || it.name, onprogress: (p) => { it.progress = p; paintSending(it); } }); } catch { await sleep(800); continue; }
     }
     for (let i = 0; i < 20 && offline() && S.inChat; i++) await sleep(750); // espera a reconectar
     if (offline()) return false;
@@ -330,7 +349,7 @@ function leaveToHome(msg, noSend, forget) {
   if (!noSend) send({ type: 'leave' });
   const w = S.ws; S.ws = null; if (w) setTimeout(() => { try { w.close(); } catch {} }, 150);
   store.clear(); S.inChat = false; S.me = null; S.room = null; S.messages = []; S.users = [];
-  S.reply = null; S.edit = null; tray.length = 0; outbox.length = 0; stopAudio();
+  S.reply = null; S.edit = null; tray.length = 0; outbox.length = 0; sending.length = 0; stopAudio();
   $$('.modal', layer).forEach((e) => e.remove()); closeFloating(); closeModal(); closeSide(); showConn(false);
   document.documentElement.dataset.theme = 'nexo'; S.away = 0; setTitle(); show('home');
   if (msg) setTimeout(() => toast(msg, { ms: 4200 }), 300);
@@ -551,7 +570,8 @@ function onMessage(m) {
   const wasBottom = nearBottom(), prev = S.messages[S.messages.length - 1];
   S.messages.push(m);
   const empty = $('.empty', msgsEl); if (empty) empty.remove();
-  msgsEl.append(buildMsg(m, prev)); if (outbox.length) renderOutbox();
+  if (m.att) { const k = sending.findIndex((x) => x.item.att && x.item.att.id === m.att.id); if (k >= 0) sending.splice(k, 1); }
+  msgsEl.append(buildMsg(m, prev)); if (outbox.length || sending.length) renderOutbox();
   if (m.att && waiting.has(m.att.id)) waiting.get(m.att.id)('ok');
   if (S.searchOpen) runSearch();
   const mine = m.uid === S.me.id;
@@ -686,9 +706,8 @@ $('#searchIn').addEventListener('input', runSearch);
 const input = $('#input');
 const tray = []; // adjuntos pendientes
 function syncSend() {
-  const has = (input.value.trim() || tray.some((t) => t.att)) && !isMuted();
+  const has = (input.value.trim() || tray.some((t) => t.att || !t.err)) && !isMuted();
   $('#sendBtn').hidden = !has && !S.edit; $('#micBtn').hidden = !!(has || S.edit);
-  $('#sendBtn').disabled = tray.some((t) => !t.att && !t.err);
 }
 function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; syncSend(); }
 function stopTyping() { clearTimeout(S.typingTimer); if (S.isTyping) { S.isTyping = false; send({ type: 'typing', on: false }); } }
@@ -756,13 +775,16 @@ $('#composer').addEventListener('submit', (e) => {
     if (!text) return toast('El mensaje no puede quedar vacío');
     send({ type: 'edit', id: S.edit.id, text }); cancelCompose(); return;
   }
-  if (tray.some((t) => !t.att && !t.err)) return toast('Espera a que terminen de subirse los archivos');
-  const ready = tray.filter((t) => t.att);
+  const ready = tray.filter((t) => t.att || !t.err); // incluye los que aun se estan subiendo
   if (!text && !ready.length) return;
   stopTyping();
   const replyTo = S.reply && S.reply.id;
   if (ready.length) {
+    const refQ = S.reply && S.reply.id ? { id: S.reply.id, name: S.reply.name, snippet: S.reply.snippet || '' } : undefined;
+    ready.forEach((t, i) => { sending.push({ id: 's' + ++outN, item: t, text: i ? '' : text, ts: Date.now() + i, replyTo: i ? undefined : refQ }); });
+    renderOutbox(); scrollBottom();
     ready.forEach((t, i) => deliver(t, i ? '' : text, i ? undefined : replyTo).then((okk) => {
+      const k = sending.findIndex((x) => x.item === t); if (k >= 0) sending.splice(k, 1); renderOutbox();
       if (okk) return t.url && URL.revokeObjectURL(t.url);
       toast(`No se pudo enviar «${t.name}». Vuelve a intentarlo.`, { ms: 4500 });
       if (S.inChat) { t.err = null; t.att = null; t.progress = 0; tray.push(t); renderTray(); startUpload(t); }
@@ -812,12 +834,15 @@ function addFiles(list) {
     tray.push(it); renderTray(); startUpload(it);
   }
 }
-async function startUpload(it) {
-  try {
-    const blob = await shrink(it.file); it.size = blob.size;
-    it.att = await upload(blob, { name: blob.name || it.name, ref: it, onprogress: (p) => { it.progress = p; const b = it.bar; if (b) b.style.width = p * 100 + '%'; } });
-  } catch (e) { it.err = e.message; }
-  renderTray(); syncSend();
+function startUpload(it) {
+  it.ready = (async () => {
+    try {
+      const blob = await shrink(it.file); it.size = blob.size;
+      it.att = await upload(blob, { name: blob.name || it.name, ref: it, onprogress: (p) => { it.progress = p; const b = it.bar; if (b) b.style.width = p * 100 + '%'; paintSending(it); } });
+    } catch (e) { it.err = e.message; }
+    paintSending(it); renderTray(); syncSend();
+  })();
+  return it.ready;
 }
 function renderTray() {
   const el = $('#tray'); el.hidden = !tray.length; el.textContent = '';
