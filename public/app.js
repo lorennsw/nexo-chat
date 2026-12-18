@@ -97,7 +97,7 @@ function show(id) {
 const layer = $('#layer');
 function closeFloating() { $$('.menu,.epop', layer).forEach((e) => e.remove()); }
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('.menu,.epop,[data-keepmenu]')) closeFloating(); });
-document.addEventListener('scroll', closeFloating, true);
+document.addEventListener('scroll', (e) => { if (!(e.target instanceof Element && e.target.closest('.menu,.epop'))) closeFloating(); }, true); // el scroll dentro del selector no debe cerrarlo
 function place(el, anchor, prefer = 'below') {
   const r = anchor.getBoundingClientRect(), w = el.offsetWidth, hh = el.offsetHeight;
   let x = Math.min(Math.max(8, r.left), innerWidth - w - 8);
