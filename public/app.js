@@ -980,7 +980,24 @@ $$('[data-open]').forEach((b) => b.onclick = () => openModal(b.dataset.open));
 $('#modalClose').onclick = $('#mCancel').onclick = closeModal;
 modal.addEventListener('mousedown', (e) => { if (e.target === modal) closeModal(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeSide(); closeFloating(); if (S.searchOpen) openSearch(false); } });
-inCode.addEventListener('input', () => { const d = inCode.value.replace(/\D/g, '').slice(0, 6); inCode.value = d.length > 3 ? fmtCode(d) : d; clearErr(); });
+let lookupN = 0;
+/** Al completar los 6 dígitos al unirse, consulta la sala para mostrar ya el campo de contraseña. */
+async function lookupRoom(code) {
+  const n = ++lookupN;
+  try {
+    const r = await (await fetch('/api/room/' + code)).json();
+    if (n !== lookupN || mode !== 'join' || inCode.value.replace(/\D/g, '') !== code) return;
+    if (r.pass) { $('#fPass').hidden = false; $('#fKey').hidden = true; $('#keyLink').hidden = false; $('#passHint').textContent = '(esta sala la requiere)'; }
+    else if ($('#fKey').hidden) $('#fPass').hidden = true;
+    if (r.status === 'closed') showErr('Esta sala ya está cerrada.');
+    else if (r.status === 'missing') showErr('No existe ninguna sala con ese código.');
+    else if (r.status === 'locked') showErr('Esta sala está bloqueada: no admite nuevos participantes.');
+  } catch {}
+}
+inCode.addEventListener('input', () => {
+  const d = inCode.value.replace(/\D/g, '').slice(0, 6); inCode.value = d.length > 3 ? fmtCode(d) : d; clearErr();
+  if (mode === 'join') { if (d.length === 6) lookupRoom(d); else { lookupN++; if ($('#fKey').hidden) $('#fPass').hidden = true; } }
+});
 inName.addEventListener('input', clearErr);
 
 form.addEventListener('submit', async (e) => {
