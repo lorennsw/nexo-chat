@@ -704,6 +704,7 @@ $('#composer').addEventListener('submit', (e) => {
 });
 $('#emojiBtn').onclick = (e) => emojiPicker(e.currentTarget, (em) => insertAtCaret(em), false);
 $('#attachBtn').onclick = (e) => menu(e.currentTarget, [
+  { icon: 'cam', label: 'Cámara', run: openCamera },
   { icon: 'image', label: 'Foto o vídeo', run: () => $('#fileMedia').click() },
   { icon: 'file', label: 'Archivo', run: () => $('#fileAny').click() },
   { icon: 'poll', label: 'Encuesta', run: pollDlg },
@@ -759,13 +760,87 @@ function renderTray() {
   }
   syncSend();
 }
-$('#fileMedia').onchange = $('#fileAny').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+$('#fileMedia').onchange = $('#fileAny').onchange = $('#fileCam').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
 input.addEventListener('paste', (e) => { const fs = [...(e.clipboardData ? e.clipboardData.files : [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
 const mainPane = $('#mainPane'), dz = $('#dropzone'); let dragN = 0;
 mainPane.addEventListener('dragenter', (e) => { if ([...e.dataTransfer.types].includes('Files')) { dragN++; dz.classList.add('on'); } });
 mainPane.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; dz.classList.remove('on'); } });
 mainPane.addEventListener('dragover', (e) => e.preventDefault());
 mainPane.addEventListener('drop', (e) => { e.preventDefault(); dragN = 0; dz.classList.remove('on'); addFiles([...e.dataTransfer.files]); });
+
+/* ---------- cámara: hacer fotos y grabar vídeo ---------- */
+async function openCamera() {
+  if (isMuted()) return toast('Estás silenciado');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return $('#fileCam').click(); // sin acceso directo (p. ej. sin HTTPS): cámara del sistema
+  let facing = 'user', stream = null, mode = 'photo', rec = null, chunks = [], t0 = 0, timer = null, shot = null, busy = false;
+  const video = h('video', { class: 'cam-v', autoplay: true, playsinline: true, muted: true });
+  const prev = h('div', { class: 'cam-prev', hidden: true });
+  const time = h('b', { class: 'cam-time', hidden: true, text: '0:00' });
+  const hint = h('div', { class: 'cam-hint' });
+  const shutter = h('button', { class: 'cam-shutter', type: 'button', 'aria-label': 'Hacer foto' }, h('i'));
+  const flip = h('button', { class: 'icon cam-btn', type: 'button', 'aria-label': 'Cambiar de cámara' }, ic('flip'));
+  const closeB = h('button', { class: 'icon cam-btn', type: 'button', 'aria-label': 'Cerrar cámara' }, ic('x'));
+  const mPhoto = h('button', { type: 'button', class: 'on', text: 'Foto' }), mVideo = h('button', { type: 'button', text: 'Vídeo' });
+  const seg = h('div', { class: 'cam-seg' }, mPhoto, mVideo);
+  const again = h('button', { class: 'btn ghost', type: 'button', text: 'Repetir' }), use = h('button', { class: 'btn primary', type: 'button', text: 'Usar' });
+  const acts = h('div', { class: 'cam-acts', hidden: true }, again, use);
+  const ov = h('div', { class: 'cam', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Cámara' },
+    h('div', { class: 'cam-top' }, closeB, time, flip), h('div', { class: 'cam-stage' }, video, prev, hint),
+    h('div', { class: 'cam-bar' }, seg, shutter), acts);
+  document.body.append(ov); requestAnimationFrame(() => ov.classList.add('open'));
+  const stop = () => { clearInterval(timer); if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); } if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; };
+  const close = () => { stop(); if (shot && shot.url) URL.revokeObjectURL(shot.url); document.removeEventListener('keydown', onKey); ov.classList.remove('open'); setTimeout(() => ov.remove(), 250); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  const setHint = (t) => { hint.textContent = t || ''; hint.hidden = !t; };
+  async function start() {
+    stop(); setHint('');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: mode === 'video' });
+    } catch (e) {
+      if (mode === 'video') { mode = 'photo'; mPhoto.classList.add('on'); mVideo.classList.remove('on'); toast('Sin micrófono: solo fotos'); return start(); }
+      setHint(e && e.name === 'NotAllowedError' ? 'Permiso denegado. Actívalo en los ajustes del navegador para este sitio.' : 'No se pudo abrir la cámara.');
+      return;
+    }
+    video.srcObject = stream; video.classList.toggle('mirror', facing === 'user'); video.play().catch(() => {});
+    const cams = await navigator.mediaDevices.enumerateDevices().then((d) => d.filter((x) => x.kind === 'videoinput').length).catch(() => 1);
+    flip.hidden = cams < 2 && !/Android|iPhone|iPad/i.test(navigator.userAgent);
+  }
+  const setMode = (m) => { if (busy || rec) return; mode = m; mPhoto.classList.toggle('on', m === 'photo'); mVideo.classList.toggle('on', m === 'video'); shutter.classList.toggle('video', m === 'video'); shutter.setAttribute('aria-label', m === 'photo' ? 'Hacer foto' : 'Grabar vídeo'); start(); };
+  mPhoto.onclick = () => setMode('photo'); mVideo.onclick = () => setMode('video');
+  flip.onclick = () => { if (rec) return; facing = facing === 'user' ? 'environment' : 'user'; start(); };
+  closeB.onclick = close;
+  function review(blob, name, isVideo) {
+    shot = { blob, name, url: URL.createObjectURL(blob) };
+    prev.textContent = ''; prev.append(isVideo ? h('video', { src: shot.url, controls: true, playsinline: true, autoplay: true, loop: true }) : h('img', { src: shot.url, alt: 'Foto' }));
+    prev.hidden = false; video.hidden = true; acts.hidden = false; $('.cam-bar', ov).hidden = true; flip.hidden = true; time.hidden = true; stop();
+  }
+  again.onclick = () => { if (shot) URL.revokeObjectURL(shot.url); shot = null; prev.hidden = true; prev.textContent = ''; video.hidden = false; acts.hidden = true; $('.cam-bar', ov).hidden = false; start(); };
+  use.onclick = () => { const f = new File([shot.blob], shot.name, { type: shot.blob.type }); close(); addFiles([f]); };
+  function takePhoto() {
+    if (!video.videoWidth) return;
+    const c = h('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext('2d').drawImage(video, 0, 0);
+    ov.classList.add('flash'); setTimeout(() => ov.classList.remove('flash'), 180);
+    busy = true; c.toBlob((b) => { busy = false; b && review(b, `foto-${Date.now()}.jpg`, false); }, 'image/jpeg', 0.88);
+  }
+  function startRec() {
+    if (!window.MediaRecorder || !stream) return toast('Tu navegador no admite grabar vídeo');
+    const type = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
+    rec = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 1500000, audioBitsPerSecond: 64000 }); chunks = []; let bytes = 0, over = false;
+    rec.ondataavailable = (e) => { if (!e.data.size) return; chunks.push(e.data); bytes += e.data.size; if (bytes >= S.limits.file * 0.93) { over = true; stopRec(); } };
+    rec.onstop = () => {
+      clearInterval(timer); shutter.classList.remove('rec'); time.hidden = true; seg.hidden = false; const el = (Date.now() - t0) / 1000; const t = rec.mimeType || type || 'video/webm'; rec = null;
+      if (el < 0.7) return toast('Vídeo demasiado corto');
+      const blob = new Blob(chunks, { type: t.split(';')[0] }); if (over) toast('Se alcanzó el tamaño máximo: vídeo recortado');
+      review(blob, `video-${Date.now()}.${t.includes('mp4') ? 'mp4' : 'webm'}`, true);
+    };
+    rec.start(500); t0 = Date.now(); shutter.classList.add('rec'); seg.hidden = true; flip.hidden = true; time.hidden = false; time.textContent = '0:00';
+    timer = setInterval(() => { const s = (Date.now() - t0) / 1000; time.textContent = mmss(s); if (s >= 120) stopRec(); }, 250);
+  }
+  const stopRec = () => { if (rec && rec.state !== 'inactive') rec.stop(); };
+  shutter.onclick = () => { if (mode === 'photo') takePhoto(); else if (rec) stopRec(); else startRec(); };
+  start();
+}
 
 /* ---------- notas de voz ---------- */
 const REC = { rec: null, chunks: [], t0: 0, timer: null, stream: null, send: false };
