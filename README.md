@@ -32,7 +32,15 @@ Con una base de datos conectada aparece la opción **Sala permanente**: la sala,
 - **Contraseña:** cualquier sala puede tenerla (se guarda como hash scrypt con sal); en las permanentes es obligatoria.
 - **Clave de recuperación:** se muestra una vez al crear una sala permanente y devuelve la propiedad si pierdes el navegador.
 - **Identidad:** el servidor guarda solo el hash del token de cada miembro. El navegador recuerda tus salas permanentes ("Tus salas permanentes" en el inicio).
-- **Archivos:** en salas permanentes van a la base de datos con tope bajo (`PERSIST_FILE_MB`, `PERSIST_ROOM_MB`) para no agotar el plan gratuito. El propietario puede borrar la sala y todo su contenido.
+- **Archivos:** sin R2 van a la base de datos con tope bajo (5 MB por archivo, 40 MB por sala; `PERSIST_FILE_MB`, `PERSIST_ROOM_MB`). Con Cloudflare R2 (ver abajo) suben a 25 MB por archivo y 1 GB por sala. El propietario puede borrar la sala y todo su contenido (también los objetos de R2).
+
+### Almacenamiento de archivos en Cloudflare R2 (opcional)
+Con R2 configurado, los archivos de las salas permanentes se guardan en un bucket de R2 y Postgres solo guarda los metadatos. Si R2 no responde al arrancar, Nexo vuelve solo a guardarlos en Postgres.
+
+1. Cloudflare → **R2 Object Storage** → activa R2 y copia tu **Account ID**.
+2. **R2 → Manage API tokens → Create API token** con permiso *Object Read & Write* (o *Admin Read & Write* para que Nexo cree el bucket `nexo-files` por sí mismo).
+3. En Render → **Environment**, añade: `R2_ACCOUNT_ID` y `R2_API_TOKEN` (el valor del token). Opcional: `R2_BUCKET` (por defecto `nexo-files`). Alternativa: `R2_ACCESS_KEY_ID` + `R2_SECRET_ACCESS_KEY` del token S3.
+4. Redespliega. `/api/config` mostrará `"files":"r2"`.
 
 ## Seguridad y privacidad
 - Sin cuentas. Las salas temporales viven solo en memoria y se borran al cerrarse; las permanentes (opcionales) se guardan en tu base de datos hasta que el propietario las borre. Las denuncias nunca se guardan.

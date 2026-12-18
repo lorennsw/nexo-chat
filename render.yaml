@@ -10,3 +10,10 @@ services:
       # Opcional: cadena de conexión de Neon. Sin ella, Nexo funciona solo con salas temporales.
       - key: DATABASE_URL
         sync: false
+      # Opcional: Cloudflare R2 para guardar archivos de salas permanentes (hasta 25 MB c/u).
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_API_TOKEN
+        sync: false
+      - key: R2_BUCKET
+        value: nexo-files

@@ -20,8 +20,8 @@ const L = {
   file: (+process.env.MAX_FILE_MB || 12) * MB,                 // por archivo (salas temporales)
   roomFiles: (+process.env.MAX_ROOM_MB || 80) * MB,            // por sala, en memoria
   totalFiles: (+process.env.MAX_TOTAL_MB || 300) * MB,         // global, en memoria
-  persistFile: (+process.env.PERSIST_FILE_MB || 5) * MB,       // por archivo (salas permanentes, van a la base de datos)
-  persistRoom: (+process.env.PERSIST_ROOM_MB || 40) * MB,      // archivos guardados por sala permanente
+  persistFile: (+process.env.PERSIST_FILE_MB || 0) * MB,       // por archivo en salas permanentes (0 = automático: 25 MB con R2, 5 MB en Postgres)
+  persistRoom: (+process.env.PERSIST_ROOM_MB || 0) * MB,       // archivos guardados por sala permanente (0 = automático: 1 GB con R2, 40 MB en Postgres)
   groupImg: 1 * MB, pinned: 5, pollOpts: 8, pollQ: 200, optLen: 80, reactKinds: 12, reports: 50, olderPage: 50,
 };
 const THEMES = ['nexo', 'aurora', 'sunset', 'ocean', 'rose', 'mono'];
@@ -107,7 +107,9 @@ function dropFile(id, room) {
 setInterval(() => { const n = Date.now(); for (const f of [...files.values()]) if (!f.used && n - f.ts > 180000) dropFile(f.id); }, 30000).unref();
 
 const jsonRes = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...SEC }); res.end(JSON.stringify(obj)); };
-const fileLimit = (room, purpose) => (purpose === 'group' ? L.groupImg : room.persistent ? Math.min(L.file, L.persistFile) : L.file);
+const persistFile = () => L.persistFile || (db.filesBackend() === 'r2' ? 25 : 5) * MB;
+const persistRoom = () => L.persistRoom || (db.filesBackend() === 'r2' ? 1024 : 40) * MB;
+const fileLimit = (room, purpose) => (purpose === 'group' ? L.groupImg : room.persistent ? persistFile() : L.file);
 
 function handleUpload(req, res) {
   const room = rooms.get(String(req.headers['x-code'] || ''));
@@ -141,7 +143,7 @@ function handleUpload(req, res) {
     const f = { id: crypto.randomBytes(16).toString('hex'), room, uid: user.id, buf: Buffer.concat(chunks), inMem: true, stored: false, mime, kind, name, size, purpose, used: false, ts: Date.now() };
     try {
       if (room.persistent && DB_READY) { // sala permanente: los bytes van a la base de datos
-        if ((await db.roomStoredBytes(room.code)) + size > L.persistRoom) return jsonRes(res, 507, { error: 'La sala permanente ha alcanzado su límite de archivos guardados.' });
+        if ((await db.roomStoredBytes(room.code)) + size > persistRoom()) return jsonRes(res, 507, { error: 'La sala permanente ha alcanzado su límite de archivos guardados.' });
         await db.putFile(room.code, f); f.stored = true;
       }
     } catch (e) { logErr('db')(e); return jsonRes(res, 500, { error: 'No se pudo guardar el archivo.' }); }
@@ -190,7 +192,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, SEC); return res.end(); }
 
     if (p.startsWith('/f/')) return await serveFile(req, res, p.slice(3), url.searchParams.has('dl'));
-    if (p === '/api/config') return jsonRes(res, 200, { persist: DB_READY, persistFileMb: Math.round(L.persistFile / MB) });
+    if (p === '/api/config') return jsonRes(res, 200, { persist: DB_READY, persistFileMb: Math.round(persistFile() / MB), files: db.filesBackend() });
 
     if (p.startsWith('/api/room/')) {
       const ip = ipOf(req);
