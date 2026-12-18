@@ -2,8 +2,14 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0b0b12">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Nexo">
 <title>Nexo — Tu grupo. Tu gente. Sin registros.</title>
 <meta name="description" content="Chats grupales en tiempo real sin cuentas, sin correo y sin teléfono. Crea una sala y comparte el código.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%238b5cf6'/%3E%3Cstop offset='1' stop-color='%232f7bff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M9 22V10l14 12V10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -31,6 +37,31 @@
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 1112 0v6l1.5 2h-15L6 17zM10 21h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-bell-off" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 011.5-4M18 11v6l1.5 2H8M10 21h4M4 4l16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7-7l8-8a3.3 3.3 0 014.7 4.7l-8 8a1.7 1.7 0 01-2.4-2.4l7.3-7.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 14.2c.8 1.2 1.9 1.8 3.5 1.8s2.7-.6 3.5-1.8M9 9.5v.5M15 9.5v.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><path d="M10 7L4 12l6 5v-3.5c5 0 8 1.4 10 5.5-.7-5.5-4-9-10-9.5V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h7l5 5v11a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2zM14 3v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-poll" viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 14v7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+    <symbol id="i-down2" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10.5V8a4 4 0 018 0v2.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4m0 1h11l-2 4 2 4H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="M4 8l4.5 4L12 5l3.5 7L20 8l-1.5 10h-13L4 8z" fill="currentColor"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.5-3 8-7 9.5-4-1.5-7-5-7-9.5V6l7-3z" fill="currentColor"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy2" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V6a2 2 0 012-2h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-app" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
@@ -39,7 +70,7 @@
 <main id="home" class="screen active">
   <header class="nav">
     <a class="brand" href="/"><svg class="logo"><use href="#logo"/></svg><span>nexo</span></a>
-    <span class="pill"><i class="dot"></i> Sin cuentas · Sin rastro</span>
+    <div class="nav-r"><button class="btn soft sm" id="installBtn" hidden><svg><use href="#i-app"/></svg>Instalar app</button><span class="pill"><i class="dot"></i> Sin cuentas · Sin rastro</span></div>
   </header>
 
   <section class="hero">
@@ -68,7 +99,7 @@
       <article><span class="n">3</span><h3>Hablad en directo</h3><p>Todos entran con su nombre y chatean al instante. Sin instalar nada.</p></article>
     </div>
     <div class="feat">
-      <span>⚡ Tiempo real</span><span>🔒 Sin datos personales</span><span>🫥 Efímero</span><span>📱 Móvil y escritorio</span>
+      <span>⚡ Tiempo real</span><span>🔒 Sin datos personales</span><span>🫥 Efímero</span><span>🖼️ Fotos, vídeos y archivos</span><span>🎤 Notas de voz</span><span>📊 Encuestas</span><span>🛡️ Moderación</span><span>📱 Instalable (PWA)</span>
     </div>
   </section>
   <footer class="foot">nexo · los mensajes viven solo mientras la sala está activa</footer>
@@ -96,36 +127,62 @@
       <ul class="people" id="people"></ul>
 
       <div class="side-foot">
-        <div class="me"><div class="av" id="meAv"></div><div><b id="meName">—</b><small>Tú</small></div></div>
+        <div class="me"><div class="av" id="meAv"></div><div><b id="meName">—</b><small id="meRole">Tú</small></div></div>
         <div class="row">
-          <button class="btn soft sm" id="renameBtn"><svg><use href="#i-edit"/></svg>Nombre</button>
+          <button class="btn soft sm" id="settingsBtn"><svg><use href="#i-gear"/></svg>Ajustes</button>
           <button class="btn danger sm" id="leaveBtn"><svg><use href="#i-out"/></svg>Salir</button>
         </div>
       </div>
     </aside>
     <div class="scrim" id="scrim"></div>
 
-    <section class="main">
+    <section class="main" id="mainPane">
+      <div class="conn" id="conn"><i class="spin"></i><span>Reconectando…</span></div>
       <header class="top">
-        <button class="icon only-m" id="openSide" aria-label="Menú"><svg><use href="#i-users"/></svg></button>
-        <div class="top-info">
-          <b>Sala <span id="topCode">000 000</span></b>
-          <small><i class="dot"></i> <span id="topOnline">0 en línea</span></small>
-        </div>
+        <button class="icon only-m" id="openSide" aria-label="Participantes"><svg><use href="#i-users"/></svg></button>
+        <button class="gav" id="gAv" aria-label="Información del grupo"></button>
+        <button class="top-info" id="gInfo">
+          <b id="topName">Sala</b>
+          <small><span id="topCode">Sala</span> <i class="dot"></i> <span id="topOnline">0 en línea</span><span class="exp" id="expPill" hidden></span></small>
+        </button>
         <div class="top-actions">
-          <button class="icon" id="soundBtn" title="Notificaciones"><svg><use href="#i-bell"/></svg></button>
-          <button class="icon" id="shareTop" title="Copiar enlace de invitación"><svg><use href="#i-link"/></svg></button>
+          <button class="icon" id="searchBtn" title="Buscar mensajes"><svg><use href="#i-search"/></svg></button>
+          <button class="icon" id="shareTop" title="Compartir enlace de invitación"><svg><use href="#i-link"/></svg></button>
+          <button class="icon" id="groupBtn" title="Grupo"><svg><use href="#i-gear"/></svg><i class="badge" id="repBadge" hidden></i></button>
         </div>
       </header>
+
+      <button class="pinbar" id="pinbar" hidden><svg><use href="#i-pin"/></svg><div><small id="pinCount">Mensaje fijado</small><span id="pinText"></span></div></button>
+      <div class="searchp" id="searchp" hidden>
+        <div class="sbox"><svg><use href="#i-search"/></svg><input id="searchIn" placeholder="Buscar en el chat…" autocomplete="off"><button class="icon" id="searchClose" aria-label="Cerrar búsqueda"><svg><use href="#i-x"/></svg></button></div>
+        <div class="sres" id="searchRes"></div>
+      </div>
 
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <button class="jump" id="jump"><svg><use href="#i-down"/></svg><span id="jumpN"></span></button>
 
       <div class="typing-line" id="typingLine"></div>
+      <div class="replybar" id="replybar" hidden><svg><use href="#i-reply"/></svg><div><b id="rbName"></b><span id="rbText"></span></div><button class="icon" id="rbClose" aria-label="Cancelar respuesta"><svg><use href="#i-x"/></svg></button></div>
+      <div class="tray" id="tray" hidden></div>
+      <div class="mention-pop" id="mentionPop" hidden></div>
+
       <form class="composer" id="composer" autocomplete="off">
-        <textarea id="input" rows="1" maxlength="2000" placeholder="Escribe un mensaje…" enterkeyhint="send"></textarea>
-        <button class="send" id="sendBtn" aria-label="Enviar" disabled><svg><use href="#i-send"/></svg></button>
+        <button type="button" class="cbtn" id="attachBtn" aria-label="Adjuntar"><svg><use href="#i-clip"/></svg></button>
+        <div class="tbox">
+          <textarea id="input" rows="1" maxlength="2000" placeholder="Escribe un mensaje…" enterkeyhint="send"></textarea>
+          <button type="button" class="cbtn in" id="emojiBtn" aria-label="Emojis"><svg><use href="#i-smile"/></svg></button>
+        </div>
+        <button type="button" class="send mic" id="micBtn" aria-label="Grabar nota de voz"><svg><use href="#i-mic"/></svg></button>
+        <button class="send" id="sendBtn" aria-label="Enviar" hidden><svg><use href="#i-send"/></svg></button>
       </form>
+      <div class="recbar" id="recbar" hidden>
+        <button class="icon" id="recCancel" aria-label="Cancelar"><svg><use href="#i-trash"/></svg></button>
+        <i class="recdot"></i><b id="recTime">0:00</b><div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <button class="send" id="recSend" aria-label="Enviar nota de voz"><svg><use href="#i-send"/></svg></button>
+      </div>
+      <div class="dropzone" id="dropzone">Suelta para adjuntar</div>
+      <input type="file" id="fileMedia" accept="image/*,video/*" multiple hidden>
+      <input type="file" id="fileAny" multiple hidden>
     </section>
   </div>
 </main>
@@ -142,9 +199,17 @@
         <label for="inCode">Código de la sala</label>
         <input id="inCode" inputmode="numeric" maxlength="7" placeholder="000 000" class="codein">
       </div>
+      <div class="field" id="fGroup">
+        <label for="inGroup">Nombre del grupo <small>(opcional)</small></label>
+        <input id="inGroup" maxlength="40" placeholder="Ej. Viaje a Lisboa 🌴">
+      </div>
       <div class="field" id="fName">
         <label for="inName">Tu nombre o apodo</label>
-        <input id="inName" maxlength="20" placeholder="Ej. Lucía" autocapitalize="words">
+        <div class="namerow"><button type="button" class="avpick" id="avPick" title="Cambiar avatar"></button><input id="inName" maxlength="20" placeholder="Ej. Lucía" autocapitalize="words"></div>
+      </div>
+      <div class="field" id="fDur">
+        <label for="inDur">Duración de la sala</label>
+        <select id="inDur"><option value="0">Hasta que se vacíe</option><option value="3600000">1 hora</option><option value="21600000">6 horas</option><option value="86400000">24 horas</option><option value="259200000">3 días</option></select>
       </div>
       <div class="err" id="mErr" role="alert"></div>
       <div class="m-actions">
@@ -156,6 +221,7 @@
 </div>
 
 <div class="toasts" id="toasts"></div>
+<div id="layer"></div>
 <script src="app.js"></script>
 </body>
 </html>
