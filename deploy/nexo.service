@@ -1,0 +1,35 @@
+[Unit]
+Description=Nexo (chat)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=nexo
+Group=nexo
+WorkingDirectory=/opt/nexo
+EnvironmentFile=/etc/nexo.env
+ExecStart=/usr/bin/node --max-old-space-size=384 server.js
+Restart=always
+RestartSec=3
+MemoryMax=700M
+TasksMax=64
+LimitNOFILE=4096
+
+# aislamiento: aunque hubiera un fallo en la web, el proceso no puede tocar el resto del equipo
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/nexo
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

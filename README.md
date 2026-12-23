@@ -54,6 +54,18 @@ Con R2 configurado, los archivos de las salas permanentes se guardan en un bucke
 - Contenido: todo se pinta con nodos DOM (sin `innerHTML` de usuario), CSP estricta, archivos servidos con tipo MIME seguro y `nosniff`; los no multimedia se descargan como adjunto.
 - Las URL de archivos son secretas e imposibles de adivinar (128 bits): quien no está en la sala no las conoce.
 
+## Servidor propio (Debian)
+En `deploy/` hay un instalador y una guía para alojarlo en una máquina modesta: [deploy/LEEME.md](deploy/LEEME.md).
+Con `FILES_DIR` los archivos de las salas permanentes se guardan en disco.
+
+## Pruebas
+```bash
+npm test
+```
+Arrancan el servidor con una base de datos simulada en memoria; no necesitan PostgreSQL.
+
+Si despliegas fuera de Render detrás de un proxy (nginx, Cloudflare…), define `TRUST_PROXY=1` para que los límites usen la IP real de cada visitante.
+
 ## Estructura
 - `server.js`: HTTP + WebSocket (`ws`), salas, moderación, subida/descarga de archivos
 - `public/`: `index.html`, `style.css`, `app.js`, `sw.js`, `manifest.webmanifest` e iconos

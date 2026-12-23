@@ -1,0 +1,2 @@
+# los scripts que se ejecutan en Linux siempre con saltos LF
+deploy/* text eol=lf

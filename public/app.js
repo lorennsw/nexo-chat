@@ -12,7 +12,9 @@ const S = {
   typingTimer: null, isTyping: false, reply: null, edit: null, pinIdx: 0, reports: [], hooks: new Set(),
   av: null, installEv: null, persist: false, more: false, loadingOlder: false, recKey: null,
 };
-const P = Object.assign({ sound: true, notif: 'all' }, JSON.parse(localStorage.getItem('nexo.prefs') || '{}'));
+// un dato corrupto en el navegador no debe dejar la página en blanco
+const readJSON = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; } };
+const P = Object.assign({ sound: true, notif: 'all' }, readJSON('nexo.prefs', {}));
 const savePrefs = () => localStorage.setItem('nexo.prefs', JSON.stringify(P));
 const store = {
   get() { try { return JSON.parse(sessionStorage.getItem('nexo.s')); } catch { return null; } },
@@ -216,21 +218,39 @@ function paintSending(it) {
   const t = $('.ut', el), b = $('.ub', el); if (!t || !b) return;
   t.textContent = it.att ? 'Enviando…' : it.err ? 'Reintentando…' : `Subiendo ${Math.round((it.progress || 0) * 100)}%`; b.style.width = (it.att ? 1 : it.progress || 0) * 100 + '%';
 }
+const newCid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+let outWait = null; // { cid, done } del mensaje en cola que espera confirmación
 function queueMsg(text, ref) {
-  outbox.push({ id: 'p' + ++outN, text, ts: Date.now(), replyTo: ref || undefined, reply: ref ? ref.id : undefined });
+  outbox.push({ id: 'p' + ++outN, cid: newCid(), text, ts: Date.now(), replyTo: ref || undefined, reply: ref ? ref.id : undefined });
   renderOutbox(); scrollBottom(); paintConn();
 }
 function flushOutbox() {
   if (flushing || !outbox.length || offline()) return;
-  flushing = true; const items = outbox.splice(0); renderOutbox(); paintConn();
-  (async () => {
-    for (let i = 0; i < items.length; i++) {
-      if (offline()) { outbox.unshift(...items.slice(i)); renderOutbox(); paintConn(); break; }
-      send({ type: 'msg', text: items[i].text, replyTo: items[i].reply });
-      await new Promise((r) => setTimeout(r, 450)); // respeta el limite antispam del servidor
+  flushing = true;
+  (async () => { // de uno en uno: no sale de la cola hasta que el servidor lo confirma
+    while (outbox.length && !offline()) {
+      const o = outbox[0];
+      const res = await new Promise((resolve) => {
+        const t = setTimeout(() => resolve(null), 5000);
+        outWait = { cid: o.cid, done: (v) => { clearTimeout(t); resolve(v); } };
+        send({ type: 'msg', text: o.text, replyTo: o.reply, cid: o.cid });
+      });
+      outWait = null;
+      if (!res) continue; // sin respuesta: se repite (el servidor descarta duplicados por cid)
+      if (res.type === 'ack') dequeue(o.cid);
+      else if (res.ms > 0) await sleep(res.ms);
+      else { // silenciado por un administrador: el texto vuelve al cuadro para que no se pierda
+        input.value = [...outbox.map((x) => x.text), input.value].filter(Boolean).join('\n');
+        outbox.length = 0; renderOutbox(); autosize();
+        toast('Estás silenciado: los mensajes pendientes no se han enviado', { ms: 4500 });
+      }
     }
-    flushing = false; if (outbox.length) flushOutbox();
+    flushing = false;
   })();
+}
+function dequeue(cid) {
+  const i = outbox.findIndex((x) => x.cid === cid);
+  if (i >= 0) { outbox.splice(i, 1); renderOutbox(); paintConn(); }
 }
 function paintConn() { const sp = $('#conn span'); if (sp) sp.textContent = outbox.length ? `Sin conexión · ${outbox.length} por enviar` : 'Reconectando…'; }
 /* Entrega fiable de adjuntos: espera el eco del servidor y, si no llega, reintenta (volviendo a subir si hace falta) */
@@ -334,6 +354,7 @@ function handle(m) {
     case 'typing': renderTyping(m.users.filter((u) => u.id !== S.me.id)); break;
     case 'renamed': S.me = m.me; paintMe(); toast('Nombre actualizado'); break;
     case 'message': onMessage(m.message); break;
+    case 'ack': case 'nack': if (outWait && outWait.cid === m.cid) outWait.done(m); break;
     case 'msgupdate': onUpdate(m.message); break;
     case 'report': S.reports.push(m.report); renderRoom(); runHooks(); toast(`🚩 Nueva denuncia: ${m.report.target.name}`); break;
     case 'kicked': leaveToHome('Has sido expulsado de la sala.', true, true); break;
@@ -570,6 +591,7 @@ function onMessage(m) {
   const wasBottom = nearBottom(), prev = S.messages[S.messages.length - 1];
   S.messages.push(m);
   const empty = $('.empty', msgsEl); if (empty) empty.remove();
+  if (m.cid && m.uid === S.me.id) dequeue(m.cid);
   if (m.att) { const k = sending.findIndex((x) => x.item.att && x.item.att.id === m.att.id); if (k >= 0) sending.splice(k, 1); }
   msgsEl.append(buildMsg(m, prev)); if (outbox.length || sending.length) renderOutbox();
   if (m.att && waiting.has(m.att.id)) waiting.get(m.att.id)('ok');
@@ -709,7 +731,7 @@ function syncSend() {
   const has = (input.value.trim() || tray.some((t) => t.att || !t.err)) && !isMuted();
   $('#sendBtn').hidden = !has && !S.edit; $('#micBtn').hidden = !!(has || S.edit);
 }
-function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; syncSend(); }
+function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight + input.offsetHeight - input.clientHeight, 140) + 'px'; syncSend(); }
 function stopTyping() { clearTimeout(S.typingTimer); if (S.isTyping) { S.isTyping = false; send({ type: 'typing', on: false }); } }
 function insertAtCaret(txt) {
   const s = input.selectionStart ?? input.value.length, e = input.selectionEnd ?? s;
@@ -788,18 +810,21 @@ $('#composer').addEventListener('submit', (e) => {
   const replyTo = S.reply && S.reply.id;
   if (ready.length) {
     const refQ = S.reply && S.reply.id ? { id: S.reply.id, name: S.reply.name, snippet: S.reply.snippet || '' } : undefined;
-    ready.forEach((t, i) => { sending.push({ id: 's' + ++outN, item: t, text: i ? '' : text, ts: Date.now() + i, replyTo: i ? undefined : refQ }); });
-    renderOutbox(); scrollBottom();
-    ready.forEach((t, i) => deliver(t, i ? '' : text, i ? undefined : replyTo).then((okk) => {
-      const k = sending.findIndex((x) => x.item === t); if (k >= 0) sending.splice(k, 1); renderOutbox();
-      if (okk) return t.url && URL.revokeObjectURL(t.url);
-      toast(`No se pudo enviar «${t.name}». Vuelve a intentarlo.`, { ms: 4500 });
-      if (S.inChat) { t.err = null; t.att = null; t.progress = 0; tray.push(t); renderTray(); startUpload(t); }
-    }));
+    sendFiles(ready, text, refQ);
   } else send({ type: 'msg', text, replyTo });
   tray.splice(0); renderTray();
   input.value = ''; S.reply = null; $('#replybar').hidden = true; $('#mentionPop').hidden = true; autosize(); input.focus();
 });
+function sendFiles(items, text, ref) {
+  items.forEach((t, i) => { sending.push({ id: 's' + ++outN, item: t, text: i ? '' : text, ts: Date.now() + i, replyTo: i ? undefined : ref }); });
+  renderOutbox(); scrollBottom();
+  items.forEach((t, i) => deliver(t, i ? '' : text, i || !ref ? undefined : ref.id).then((okk) => {
+    const k = sending.findIndex((x) => x.item === t); if (k >= 0) sending.splice(k, 1); renderOutbox();
+    if (okk) return t.url && URL.revokeObjectURL(t.url);
+    toast(`No se pudo enviar «${t.name}». Vuelve a intentarlo.`, { ms: 4500 });
+    if (S.inChat) { t.err = null; t.att = null; t.progress = 0; tray.push(t); renderTray(); startUpload(t); }
+  }));
+}
 $('#emojiBtn').onclick = (e) => emojiPicker(e.currentTarget, (em) => insertAtCaret(em), false);
 $('#attachBtn').onclick = (e) => menu(e.currentTarget, [
   { icon: 'cam', label: 'Cámara', run: openCamera },
@@ -973,11 +998,11 @@ async function recDone() {
   if (dur < 0.8) return toast('Nota de voz demasiado corta');
   const type = REC.rec.mimeType || 'audio/webm', blob = new Blob(REC.chunks, { type });
   const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
-  toast('Enviando nota de voz…', { ms: 1500 });
-  try {
-    const att = await upload(blob, { name: `nota-de-voz.${ext}` });
-    const replyTo = S.reply && S.reply.id; send({ type: 'msg', text: '', att: att.id, dur: Math.round(dur), replyTo }); S.reply = null; $('#replybar').hidden = true;
-  } catch (e) { toast(e.message); }
+  const name = `nota-de-voz.${ext}`;
+  const it = { file: new File([blob], name, { type: blob.type }), name, size: blob.size, progress: 0, att: null, err: null, url: null, dur: Math.round(dur) };
+  const ref = S.reply && S.reply.id ? { id: S.reply.id, name: S.reply.name, snippet: S.reply.snippet || '' } : undefined;
+  S.reply = null; $('#replybar').hidden = true;
+  startUpload(it); sendFiles([it], '', ref);
 }
 $('#micBtn').onclick = recStart;
 $('#recCancel').onclick = () => recStop(false);
@@ -1223,7 +1248,7 @@ $('#installBtn').onclick = installApp;
 
 /* ---------- salas permanentes guardadas en este navegador ---------- */
 const saved = {
-  all() { try { return JSON.parse(localStorage.getItem('nexo.saved') || '[]'); } catch { return []; } },
+  all() { const l = readJSON('nexo.saved', []); return Array.isArray(l) ? l.filter((x) => x && typeof x.code === 'string') : []; },
   put(code, name, token) { const l = saved.all().filter((x) => x.code !== code); l.unshift({ code, name, token }); localStorage.setItem('nexo.saved', JSON.stringify(l.slice(0, 12))); },
   del(code) { localStorage.setItem('nexo.saved', JSON.stringify(saved.all().filter((x) => x.code !== code))); },
   get(code) { return saved.all().find((x) => x.code === code); },
@@ -1250,7 +1275,7 @@ async function openSaved(r) {
   const urlCode = (new URLSearchParams(location.search).get('c') || '').replace(/\D/g, '').slice(0, 6);
   if (sess && (!urlCode || urlCode === sess.code)) {
     try { await request({ type: 'join', code: sess.code, token: sess.token }); return; }
-    catch (e) { if (!e.code) { /* sin red: reintenta como reconexión */ S.inChat = false; } store.clear(); S.closing = false; }
+    catch (e) { if (!e.code) { /* sin red: reintenta como reconexión */ S.inChat = false; } if (e.code !== 'server') store.clear(); S.closing = false; }
   }
   if (urlCode.length === 6) {
     openModal('join', { code: urlCode });

@@ -9,8 +9,9 @@
 const url = process.env.DATABASE_URL || '';
 const r2 = require('./r2');
 const supa = require('./supa');
-const store = r2.enabled ? r2 : supa; // R2 tiene prioridad; si no, Supabase Storage
-const storeName = r2.enabled ? 'r2' : 'supabase';
+const disk = require('./disk');
+const store = disk.enabled ? disk : r2.enabled ? r2 : supa; // disco local, R2 o Supabase Storage
+const storeName = disk.enabled ? 'disk' : r2.enabled ? 'r2' : 'supabase';
 let useR2 = false; // true cuando Cloudflare R2 está configurado y responde
 const MAX_STORED_MSGS = +process.env.MAX_STORED_MESSAGES || 20000; // por sala
 
@@ -52,7 +53,8 @@ async function init() {
   // Neon duerme las conexiones inactivas: pool pequeño, cierre de inactivas rápido y keep-alive.
   pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 10000, connectionTimeoutMillis: 15000, keepAlive: true, ssl: local ? false : true });
   pool.on('error', (e) => console.error('[db]', e.message));
-  for (const sql of SCHEMA) await pool.query(sql);
+  try { for (const sql of SCHEMA) await pool.query(sql); }
+  catch (e) { pool.end().catch(() => {}); throw e; } // el servidor reintentará con un pool nuevo
   if (store.enabled) {
     try { useR2 = await store.init(); console.log(`[${storeName}] almacenamiento listo: archivos de salas permanentes en el bucket`, store.BUCKET); }
     catch (e) { useR2 = false; console.error(`[${storeName}] desactivado, los archivos se guardarán en PostgreSQL:`, e.message); }
@@ -87,6 +89,7 @@ async function roomInfo(code) { const r = await q(`select (pass_hash is not null
 async function upsertMessage(room, msg) {
   await q(`insert into nexo_messages (id,room,ts,data) values ($1,$2,$3,$4) on conflict (id) do update set data=excluded.data`, [msg.id, room, msg.ts, j(msg)]);
 }
+async function getMessage(room, id) { const r = await q(`select data from nexo_messages where room=$1 and id=$2`, [room, id]); return r.rows[0] && r.rows[0].data; }
 async function olderMessages(room, before, limit) {
   const r = await q(`select data from nexo_messages where room=$1 and ts<$2 order by ts desc limit $3`, [room, before, limit + 1]);
   const more = r.rows.length > limit;
@@ -115,6 +118,7 @@ async function delFile(id) {
   if (store.enabled) store.del(id).catch((e) => console.error(`[${storeName}]`, e.message));
 }
 async function roomStoredBytes(code) { return +(await q(`select coalesce(sum(size),0) as n from nexo_files where room=$1`, [code])).rows[0].n; }
+async function totalStoredBytes() { return +(await q(`select coalesce(sum(size),0) as n from nexo_files`)).rows[0].n; }
 const filesBackend = () => (useR2 ? storeName : 'postgres');
 
-module.exports = { enabled, init, insertRoom, saveRoom, deleteRoom, loadRoom, roomInfo, upsertMessage, olderMessages, trimMessages, putFile, getFile, delFile, roomStoredBytes, filesBackend, MAX_STORED_MSGS };
+module.exports = { enabled, init, insertRoom, saveRoom, deleteRoom, loadRoom, roomInfo, upsertMessage, getMessage, olderMessages, trimMessages, putFile, getFile, delFile, roomStoredBytes, totalStoredBytes, filesBackend, MAX_STORED_MSGS };

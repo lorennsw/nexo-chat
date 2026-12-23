@@ -9,6 +9,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const db = require('./db');
 
@@ -22,6 +23,10 @@ const L = {
   totalFiles: (+process.env.MAX_TOTAL_MB || 300) * MB,         // global, en memoria
   persistFile: (+process.env.PERSIST_FILE_MB || 0) * MB,       // por archivo en salas permanentes (0 = automático: 25 MB con R2, 5 MB en Postgres)
   persistRoom: (+process.env.PERSIST_ROOM_MB || 0) * MB,       // archivos guardados por sala permanente (0 = automático: 1 GB con R2, 40 MB en Postgres)
+  disk: (+process.env.MAX_STORED_MB || 20480) * MB,           // todo lo guardado por las salas permanentes
+  cache: (+process.env.FILE_CACHE_MB || 64) * MB,           // caché de archivos guardados
+  rooms: +process.env.MAX_ROOMS || 1000,
+  joins: +process.env.MAX_JOINS_MIN || 15,                    // entradas nuevas por IP, sala y minuto                      // salas en memoria a la vez
   groupImg: 1 * MB, pinned: 5, pollOpts: 8, pollQ: 200, optLen: 80, reactKinds: 12, reports: 50, olderPage: 50,
 };
 const THEMES = ['nexo', 'aurora', 'sunset', 'ocean', 'rose', 'mono'];
@@ -40,8 +45,9 @@ const uid = () => crypto.randomBytes(8).toString('hex');
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const tk = (token) => sha(String(token)).slice(0, 32); // el servidor nunca guarda tokens en claro
 const BAD = /[\u202a-\u202e\u2066-\u2069\u200b\ufeff]/g;
-const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(BAD, '').replace(/\s+/g, ' ').trim().slice(0, max);
-const cleanText = (s) => String(s ?? '').replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(BAD, '').trim().slice(0, L.text);
+const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g; // medio emoji al recortar
+const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(BAD, '').replace(/\s+/g, ' ').trim().slice(0, max).replace(LONE, '');
+const cleanText = (s) => String(s ?? '').replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(BAD, '').trim().slice(0, L.text).replace(LONE, '');
 const isEmoji = (s) => typeof s === 'string' && s.length <= 16 && EMOJI_RE.test(s);
 
 // contraseñas de sala (scrypt con sal) y claves de recuperación
@@ -68,11 +74,14 @@ function bump(key, windowMs) {
   if (!h || h.r < n) { h = { c: 0, r: n + windowMs }; hits.set(key, h); }
   return ++h.c;
 }
+const refund = (key) => { const h = hits.get(key); if (h && h.c > 0) h.c--; };
 const peek = (key) => { const h = hits.get(key); return h && h.r > Date.now() ? h.c : 0; };
 setInterval(() => { const n = Date.now(); for (const [k, h] of hits) if (h.r < n) hits.delete(k); }, 60000).unref();
 
+// sin proxy de confianza cualquiera podría inventarse la IP y saltarse límites y expulsiones
+const TRUST_PROXY = process.env.TRUST_PROXY ? process.env.TRUST_PROXY !== '0' : !!process.env.RENDER;
 function ipOf(req) {
-  const h = req.headers;
+  const h = TRUST_PROXY ? req.headers : {};
   return String(h['cf-connecting-ip'] || (h['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '');
 }
 const ipHash = (room, ip) => crypto.createHash('sha256').update(room.salt + ip).digest('hex').slice(0, 16);
@@ -97,16 +106,35 @@ const kindOf = (m) =>
 /* ------------------------------------------------------------------ archivos */
 /** id -> { id, room, uid, buf|null, inMem, stored, mime, kind, name, size, purpose, used, ts } */
 const files = new Map();
-let totalBytes = 0;
+let totalBytes = 0, incoming = 0; // incoming: bytes de subidas en curso
 function release(f) { if (f.inMem) { f.inMem = false; totalBytes -= f.size; f.room.bytes -= f.size; } f.buf = null; }
 function dropFile(id, room) {
   const f = files.get(id); room = room || (f && f.room);
+  uncache(id);
   if (f) { release(f); files.delete(id); f.room.files.delete(id); }
   if (room && room.persistent && DB_READY) db.delFile(id).catch(logErr('db'));
 }
 setInterval(() => { const n = Date.now(); for (const f of [...files.values()]) if (!f.used && n - f.ts > 900000) dropFile(f.id); }, 30000).unref();
 
 const jsonRes = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...SEC }); res.end(JSON.stringify(obj)); };
+
+// caché de archivos de salas permanentes: sin ella cada petición (y cada salto en un vídeo) lo descarga entero otra vez
+const cache = new Map(), loadingFiles = new Map(); // id -> fila
+let cacheBytes = 0;
+const uncache = (id) => { const row = cache.get(id); if (row) { cacheBytes -= row.data.length; cache.delete(id); } };
+const uncacheRoom = (code) => { for (const [id, row] of [...cache]) if (row.room === code) uncache(id); };
+async function storedFile(id) {
+  const hit = cache.get(id);
+  if (hit) { cache.delete(id); cache.set(id, hit); return hit; } // el más reciente, al final
+  if (!loadingFiles.has(id)) loadingFiles.set(id, db.getFile(id).then((row) => {
+    if (row && row.data.length <= L.cache) {
+      cache.set(id, row); cacheBytes += row.data.length;
+      while (cacheBytes > L.cache) uncache(cache.keys().next().value);
+    }
+    return row;
+  }).finally(() => loadingFiles.delete(id)));
+  return loadingFiles.get(id);
+}
 const persistFile = () => L.persistFile || (db.filesBackend() !== 'postgres' ? 25 : 5) * MB;
 const persistRoom = () => L.persistRoom || (db.filesBackend() !== 'postgres' ? 1024 : 40) * MB;
 const fileLimit = (room, purpose) => (purpose === 'group' ? L.groupImg : room.persistent ? persistFile() : L.file);
@@ -124,11 +152,13 @@ function handleUpload(req, res) {
   const kind = kindOf(mime);
   const limit = fileLimit(room, purpose);
   if (purpose === 'group' && kind !== 'image') return bail(400, { error: 'La imagen del grupo debe ser una imagen.' });
-  const declared = +req.headers['content-length'] || 0;
+  const declared = +req.headers['content-length'];
+  if (!Number.isInteger(declared) || declared < 0) return bail(411, { error: 'Falta el tamaño del archivo.' });
   if (declared > limit) return bail(413, { error: `Archivo demasiado grande (máx. ${Math.round(limit / MB)} MB).` });
-  if (totalBytes + declared > L.totalFiles || room.bytes + declared > L.roomFiles) return bail(507, { error: 'La sala ha alcanzado su límite de almacenamiento.' });
+  if (totalBytes + incoming + declared > L.totalFiles || room.bytes + declared > L.roomFiles) return bail(507, { error: 'La sala ha alcanzado su límite de almacenamiento.' });
 
   const chunks = []; let size = 0, aborted = false;
+  incoming += declared; req.once('close', () => { incoming -= declared; });
   req.on('data', (c) => {
     size += c.length;
     if (size > limit && !aborted) { aborted = true; jsonRes(res, 413, { error: `Archivo demasiado grande (máx. ${Math.round(limit / MB)} MB).` }); req.destroy(); return; }
@@ -137,13 +167,16 @@ function handleUpload(req, res) {
   req.on('end', async () => {
     if (aborted) return;
     if (!size) return jsonRes(res, 400, { error: 'Archivo vacío.' });
-    if (!rooms.has(room.code) || totalBytes + size > L.totalFiles || room.bytes + size > L.roomFiles) return jsonRes(res, 507, { error: 'Sin espacio disponible.' });
+    // mientras subía, la sala ha podido cerrarse o el usuario ser expulsado
+    if (rooms.get(room.code) !== room || ![...room.users.values()].includes(user)) return jsonRes(res, 403, { error: 'No autorizado.' });
+    if (totalBytes + size > L.totalFiles || room.bytes + size > L.roomFiles) return jsonRes(res, 507, { error: 'Sin espacio disponible.' });
     let name = 'archivo';
     try { name = clean(decodeURIComponent(String(req.headers['x-filename'] || 'archivo')), 100) || 'archivo'; } catch {}
     const f = { id: crypto.randomBytes(16).toString('hex'), room, uid: user.id, buf: Buffer.concat(chunks), inMem: true, stored: false, mime, kind, name, size, purpose, used: false, ts: Date.now() };
     try {
       if (room.persistent && DB_READY) { // sala permanente: los bytes van a la base de datos
         if ((await db.roomStoredBytes(room.code)) + size > persistRoom()) return jsonRes(res, 507, { error: 'La sala permanente ha alcanzado su límite de archivos guardados.' });
+        if ((await db.totalStoredBytes()) + size > L.disk) return jsonRes(res, 507, { error: 'El servidor no tiene espacio para más archivos.' });
         await db.putFile(room.code, f); f.stored = true;
       }
     } catch (e) { logErr('db')(e); return jsonRes(res, 500, { error: 'No se pudo guardar el archivo.' }); }
@@ -159,7 +192,7 @@ async function serveFile(req, res, id, dl) {
   let f = files.get(id);
   if (!f || !f.buf) {
     let row = null;
-    if (DB_READY) { try { row = await db.getFile(id); } catch (e) { logErr('db')(e); } }
+    if (DB_READY) { try { row = await storedFile(id); } catch (e) { logErr('db')(e); } }
     if (!row && !(f && f.buf)) { res.writeHead(404, SEC); return res.end(); }
     if (row) f = { mime: row.mime, kind: row.kind, name: row.name, size: row.size, buf: row.data };
   }
@@ -183,10 +216,35 @@ async function serveFile(req, res, id, dl) {
   res.end(f.buf);
 }
 
+/* ------------------------------------------------------------------ estáticos */
+const assets = new Map(); // ruta -> { mtime, data, gz, etag }
+async function sendStatic(req, res, file) {
+  let a;
+  try {
+    const st = await fs.promises.stat(file);
+    if (!st.isFile()) throw new Error('no es un archivo');
+    a = assets.get(file);
+    if (!a || a.mtime !== st.mtimeMs) {
+      const data = await fs.promises.readFile(file);
+      const gz = /\.(html|css|js|svg|webmanifest)$/.test(file) ? zlib.gzipSync(data, { level: 9 }) : null;
+      a = { mtime: st.mtimeMs, data, gz, etag: 'W/"' + sha(data).slice(0, 16) + '"' };
+      assets.set(file, a);
+    }
+  } catch { res.writeHead(404, { 'Content-Type': 'text/plain', ...SEC }); return res.end('404'); }
+  const head = { ...SEC, 'Cache-Control': 'no-cache', ETag: a.etag, Vary: 'Accept-Encoding', ...(TRUST_PROXY ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}) };
+  if (req.headers['if-none-match'] === a.etag) { res.writeHead(304, head); return res.end(); }
+  const zip = a.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  const body = zip ? a.gz : a.data;
+  res.writeHead(200, { ...head, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Content-Length': body.length, ...(zip ? { 'Content-Encoding': 'gzip' } : {}) });
+  res.end(body);
+}
+
 /* ------------------------------------------------------------------ HTTP */
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, 'http://x');
+    let url, decoded;
+    try { url = new URL(req.url, 'http://x'); decoded = decodeURIComponent(url.pathname); } catch { res.writeHead(400, SEC); return res.end(); }
+    if (decoded.includes('\0')) { res.writeHead(400, SEC); return res.end(); }
     const p = url.pathname;
     if (req.method === 'POST' && p === '/upload') return handleUpload(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, SEC); return res.end(); }
@@ -201,20 +259,17 @@ const server = http.createServer(async (req, res) => {
       const room = rooms.get(code);
       let info = room ? { pass: !!room.passHash, locked: room.locked, users: room.onlineCount() } : null;
       if (!info && DB_READY && /^\d{6}$/.test(code)) { const r = await db.roomInfo(code); if (r) info = { pass: r.pass, locked: r.locked, users: 0 }; }
+      if (!info && !closedRooms.has(code) && db.enabled && !DB_READY) return jsonRes(res, 200, { status: 'unavailable' });
       if (!info) bump('jf:' + ip, 60000);
       return jsonRes(res, 200, info
         ? { status: info.locked ? 'locked' : 'open', pass: info.pass, users: info.users }
         : { status: closedRooms.has(code) ? 'closed' : 'missing' });
     }
 
-    let file = p === '/' ? '/index.html' : decodeURIComponent(p);
+    let file = p === '/' ? '/index.html' : decoded;
     file = path.normalize(path.join(PUBLIC, file));
-    if (!file.startsWith(PUBLIC)) { res.writeHead(403, SEC); return res.end(); }
-    fs.readFile(file, (err, data) => {
-      if (err) { res.writeHead(404, { 'Content-Type': 'text/plain', ...SEC }); return res.end('404'); }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ...SEC });
-      res.end(data);
-    });
+    if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403, SEC); return res.end(); }
+    return await sendStatic(req, res, file);
   } catch (e) { logErr('http')(e); if (!res.headersSent) { res.writeHead(500, SEC); } res.end(); }
 });
 
@@ -224,8 +279,9 @@ class Room {
     this.code = code; this.name = name; this.image = ''; this.theme = 'nexo'; this.locked = false;
     this.persistent = false; this.passHash = null; this.recoveryHash = null;
     this.users = new Map();       // clave (hash del token) -> usuario
-    this.messages = []; this.byId = new Map(); this.pinned = []; this.reports = [];
+    this.messages = []; this.byId = new Map(); this.old = new Map(); this.pinned = []; this.reports = [];
     this.ownerKey = null; this.banT = new Set(); this.banIp = new Set();
+    this.muteIp = new Map();      // hash de IP -> silencio pendiente de quien salió estando silenciado
     this.salt = crypto.randomBytes(8).toString('hex');
     this.expiresAt = duration ? Date.now() + duration : 0; this.warned = false;
     this.destroyTimer = null; this.files = new Set(); this.bytes = 0; this.saveT = null; this.pushes = 0;
@@ -256,11 +312,23 @@ class Room {
     db.upsertMessage(this.code, msg).catch(logErr('db'));
   }
 
+  // en salas permanentes los mensajes antiguos ya no están en memoria: se traen de la base de datos
+  async find(id) {
+    const m = this.byId.get(id);
+    if (m || !this.persistent || !DB_READY || !/^[0-9a-f]{16}$/.test(id)) return m;
+    if (!this.old.has(id)) { // se comparte el objeto para que dos cambios a la vez no se pisen
+      this.old.set(id, db.getMessage(this.code, id).catch((e) => { this.old.delete(id); throw e; }));
+      if (this.old.size > 200) this.old.delete(this.old.keys().next().value);
+    }
+    return this.old.get(id);
+  }
+
   broadcast(obj, exceptKey, only) {
     const data = JSON.stringify(obj);
     for (const [t, u] of this.users) {
       if (!u.ws || t === exceptKey || u.ws.readyState !== 1) continue;
       if (only && !only(u)) continue;
+      if (u.ws.bufferedAmount > 16 * MB) { u.ws.terminate(); continue; } // no lee: no acumular memoria
       u.ws.send(data);
     }
   }
@@ -308,6 +376,7 @@ class Room {
     }
     if (this.persistent && DB_READY && reason === 'owner') db.deleteRoom(this.code).catch(logErr('db')); // borrado definitivo
     for (const id of [...this.files]) { const f = files.get(id); if (f) { release(f); files.delete(id); } }
+    uncacheRoom(this.code);
     rooms.delete(this.code); closedRooms.add(this.code);
     if (closedRooms.size > 5000) closedRooms.delete(closedRooms.values().next().value);
   }
@@ -343,7 +412,7 @@ function newCode() {
 const loading = new Map();
 async function getRoom(code) {
   const r = rooms.get(code); if (r) return r;
-  if (!DB_READY) return null;
+  if (!DB_READY || closedRooms.has(code)) return null;
   if (loading.has(code)) return loading.get(code);
   const p = (async () => {
     const d = await db.loadRoom(code, L.history); if (!d) return null;
@@ -356,7 +425,7 @@ async function getRoom(code) {
       if (m.role === 'owner') room.ownerKey = k;
     }
     for (const m of d.messages) { room.messages.push(m); room.byId.set(m.id, m); }
-    rooms.set(code, room); return room;
+    rooms.set(code, room); room.scheduleDestroy(); return room; // si nadie llega a entrar, se descarga
   })().finally(() => loading.delete(code));
   loading.set(code, p); return p;
 }
@@ -392,6 +461,11 @@ function enter(ws, room, token, name, av, opts = {}) {
     u = { id: uid(), name, ws, ip: ws.ip, timer: null, typing: false, role: 'member', muted: false, mutedUntil: 0, av: validAv(av) || randomAv(), win: [], strikes: 0 };
     room.users.set(key, u);
     if (!room.ownerKey) { room.ownerKey = key; u.role = 'owner'; }
+    const prior = room.muteIp.get(ipHash(room, ws.ip));
+    if (prior && u.role !== 'owner') {
+      u.muted = prior.muted; u.mutedUntil = prior.mutedUntil;
+      const left = u.mutedUntil - Date.now(); if (left > 0) setTimeout(() => room.sendUsers(), left + 500).unref();
+    }
     room.system(`${name} se ha unido al chat`);
   }
   if (opts.claim && room.ownerKey !== key) { // la clave de recuperación devuelve la propiedad
@@ -426,6 +500,7 @@ function leave(ws, explicit) {
 function removeUser(room, key, text) {
   const u = room.users.get(key); if (!u) return;
   clearTimeout(u.timer); room.users.delete(key);
+  if (room.isMuted(u)) room.muteIp.set(ipHash(room, u.ip || ''), { muted: u.muted, mutedUntil: u.mutedUntil });
   if (key === room.ownerKey) { room.ownerKey = null; room.transferOwner(); }
   if (text) room.system(text);
   room.sendUsers(); room.sendTyping(); room.sendRoom(); room.scheduleDestroy();
@@ -457,10 +532,12 @@ function findMentions(room, text, selfId) {
 }
 
 // antispam por usuario: 6 mensajes / 8 s; 3 avisos => silencio automático de 60 s
-function spamOk(room, u, ws) {
+function spamOk(room, u, ws, cid) {
   const now = Date.now();
   u.win = u.win.filter((t) => now - t < 8000);
   if (u.win.length >= 6) {
+    // envío en cola (con cid): la primera vez se le pide esperar, sin aviso; solo cuenta como abuso si no espera
+    if (cid && !(u.waitUntil > now)) { u.waitUntil = u.win[0] + 8000; send(ws, { type: 'nack', cid, ms: u.waitUntil - now + 100 }); return false; }
     u.strikes++;
     if (u.strikes >= 3) {
       u.strikes = 0; u.mutedUntil = now + 60000; notice(ws, 'Has sido silenciado 60 s por enviar demasiado rápido.');
@@ -494,6 +571,7 @@ wss.on('connection', (ws, req) => {
   ws.alive = true; ws.ctx = null; ws.bucket = { n: 12, t: Date.now() };
   ws.on('pong', () => { ws.alive = true; });
   ws.on('message', (raw) => {
+    if (ws.readyState !== 1) return; // conexión ya rechazada
     const now = Date.now();
     ws.bucket.n = Math.min(12, ws.bucket.n + (now - ws.bucket.t) / 150); ws.bucket.t = now;
     if (ws.bucket.n < 1) return; ws.bucket.n -= 1;
@@ -514,6 +592,7 @@ async function onMessage(ws, m) {
     if (bump('mk:' + ws.ip, 600000) > 8) return fail(ws, 'rate', 'Has creado demasiadas salas. Inténtalo más tarde.');
     const name = clean(m.name, L.name);
     if (!name) return fail(ws, 'name', 'Escribe un nombre o apodo.');
+    if (rooms.size >= L.rooms) return fail(ws, 'server', 'El servidor está lleno. Inténtalo más tarde.');
     const persistent = !!m.persistent;
     if (persistent && !DB_READY) return fail(ws, 'persist', 'Las salas permanentes no están disponibles en este servidor.');
     const pass = typeof m.pass === 'string' && m.pass !== '' ? m.pass : null;
@@ -521,8 +600,10 @@ async function onMessage(ws, m) {
     if (persistent && !pass) return fail(ws, 'pass', 'Las salas permanentes necesitan una contraseña (mínimo 6 caracteres).');
     const duration = persistent ? 0 : (DURATIONS.includes(m.duration) ? m.duration : 0);
     let code; try { code = newCode(); } catch { return fail(ws, 'server', 'No se pudo crear la sala.'); }
-    if (persistent) { // evita choques con salas guardadas
-      for (let i = 0; i < 20 && (await db.roomInfo(code)); i++) code = newCode();
+    if (DB_READY) { // evita choques con salas guardadas (tampoco una temporal puede taparlas)
+      // una sala temporal no debe depender de que la base de datos responda
+      const taken = (c) => db.roomInfo(c).catch((e) => { if (persistent) throw e; logErr('db')(e); return null; });
+      for (let i = 0; i < 20 && (await taken(code)); i++) code = newCode();
     }
     const room = new Room(code, clean(m.group, L.group), duration);
     if (pass) room.passHash = await hashPass(pass);
@@ -547,8 +628,10 @@ async function onMessage(ws, m) {
     try { room = await getRoom(code); } catch (e) { logErr('db')(e); return fail(ws, 'server', 'Servicio no disponible. Inténtalo de nuevo en unos segundos.'); }
     if (ws.ctx || ws.readyState !== 1) return;
     if (!room) {
-      bump('jf:' + ws.ip, 60000);
       const closed = closedRooms.has(code);
+      // con la base de datos aún sin conectar no se sabe si la sala existe: el cliente debe reintentar, no olvidarla
+      if (!closed && db.enabled && !DB_READY) return fail(ws, 'server', 'El servidor se está iniciando. Inténtalo de nuevo en unos segundos.');
+      bump('jf:' + ws.ip, 60000);
       return fail(ws, closed ? 'closed' : 'missing', closed ? 'Esta sala ya está cerrada.' : 'No existe ninguna sala con ese código.');
     }
     const known = typeof m.token === 'string' && m.token.length >= 16 && room.users.has(tk(m.token));
@@ -563,10 +646,14 @@ async function onMessage(ws, m) {
       } else if (room.passHash) {
         if (typeof m.pass !== 'string' || !m.pass) return fail(ws, 'pass', 'Esta sala tiene contraseña.');
         if (peek('pr:' + code) >= 15) return fail(ws, 'rate', 'Demasiados intentos en esta sala. Espera unos minutos.');
-        if (!(await checkPass(m.pass.slice(0, 64), room.passHash))) { bump('jf:' + ws.ip, 60000); bump('pr:' + code, 600000); return fail(ws, 'badpass', 'Contraseña incorrecta.'); }
+        bump('jf:' + ws.ip, 60000); bump('pr:' + code, 600000);
+        if (!(await checkPass(m.pass.slice(0, 64), room.passHash))) return fail(ws, 'badpass', 'Contraseña incorrecta.');
+        refund('jf:' + ws.ip); refund('pr:' + code);
         if (ws.ctx || ws.readyState !== 1) return;
       }
     }
+    if (!known && bump('jn:' + ws.ip + ':' + code, 60000) > L.joins) return fail(ws, 'rate', 'Demasiadas entradas seguidas. Espera un minuto.');
+    if (rooms.get(code) !== room) return fail(ws, 'server', 'La sala acaba de cambiar. Inténtalo de nuevo.');
     return enter(ws, room, token, name, m.av, { claim });
   }
 
@@ -577,7 +664,14 @@ async function onMessage(ws, m) {
 
   switch (m.type) {
     case 'msg': {
-      if (room.isMuted(u)) return notice(ws, 'Estás silenciado: no puedes enviar mensajes.');
+      // cid: identificador que pone el cliente a los mensajes en cola, para confirmar su entrega y no duplicarlos
+      const cid = typeof m.cid === 'string' && /^[\w-]{1,40}$/.test(m.cid) ? m.cid : '';
+      const ack = () => cid && send(ws, { type: 'ack', cid });
+      if (cid && room.messages.some((x) => x.uid === u.id && x.cid === cid)) return ack();
+      if (room.isMuted(u)) {
+        if (cid) return send(ws, { type: 'nack', cid, ms: u.muted ? 0 : u.mutedUntil - Date.now() + 100 });
+        return notice(ws, 'Estás silenciado: no puedes enviar mensajes.');
+      }
       const text = cleanText(m.text);
       let att = null;
       if (m.att) {
@@ -586,19 +680,20 @@ async function onMessage(ws, m) {
         att = { id: f.id, kind: f.kind, name: f.name, size: f.size, mime: f.mime };
         if (f.kind === 'audio') att.dur = Math.max(0, Math.min(600, +m.dur || 0));
       }
-      if (!text && !att) return;
-      if (!spamOk(room, u, ws)) { if (att) dropFile(att.id, room); return; }
-      if (!att && u.last === text && Date.now() - u.lastT < 4000) return; // duplicado
+      if (!text && !att) return ack();
+      if (!spamOk(room, u, ws, cid)) { if (att) dropFile(att.id, room); return; }
+      if (!att && !cid && u.last === text && Date.now() - u.lastT < 4000) return; // duplicado
       u.last = text; u.lastT = Date.now();
       u.typing = false; room.sendTyping();
       let replyTo = null;
       const ref = m.replyTo && room.byId.get(String(m.replyTo));
       if (ref && !ref.system && !ref.deleted) replyTo = { id: ref.id, uid: ref.uid, name: ref.name, snippet: snippet(ref) };
-      room.push({ id: uid(), uid: u.id, name: u.name, av: u.av, text, ts: Date.now(), att, replyTo, mentions: findMentions(room, text, u.id), reactions: {} });
+      room.push({ id: uid(), uid: u.id, name: u.name, av: u.av, text, ts: Date.now(), att, replyTo, mentions: findMentions(room, text, u.id), reactions: {}, cid: cid || undefined });
+      ack();
       break;
     }
     case 'edit': {
-      const msg = room.byId.get(String(m.id));
+      const msg = await room.find(String(m.id));
       if (!msg || msg.uid !== u.id || msg.deleted || msg.poll || room.isMuted(u)) return;
       const text = cleanText(m.text);
       if (!text && !msg.att) return;
@@ -608,7 +703,7 @@ async function onMessage(ws, m) {
       break;
     }
     case 'del': {
-      const msg = room.byId.get(String(m.id));
+      const msg = await room.find(String(m.id));
       if (!msg || msg.system || msg.deleted) return;
       if (msg.uid !== u.id && !admin) return;
       if (msg.att) dropFile(msg.att.id, room);
@@ -619,7 +714,7 @@ async function onMessage(ws, m) {
       break;
     }
     case 'react': {
-      const msg = room.byId.get(String(m.id));
+      const msg = await room.find(String(m.id));
       if (!msg || msg.deleted || msg.system || !isEmoji(m.emoji)) return;
       const arr = msg.reactions[m.emoji] || [];
       const i = arr.indexOf(u.id);
@@ -631,7 +726,7 @@ async function onMessage(ws, m) {
     }
     case 'pin': {
       if (!admin) return;
-      const msg = room.byId.get(String(m.id));
+      const msg = await room.find(String(m.id));
       if (!msg || msg.deleted || msg.system) return;
       const i = room.pinned.indexOf(msg.id);
       if (m.on && i < 0) { room.pinned.push(msg.id); if (room.pinned.length > L.pinned) room.pinned.shift(); }
@@ -651,7 +746,7 @@ async function onMessage(ws, m) {
       break;
     }
     case 'vote': {
-      const msg = room.byId.get(String(m.id)); const p = msg && msg.poll;
+      const msg = await room.find(String(m.id)); const p = msg && msg.poll;
       const idx = +m.idx;
       if (!p || p.closed || !Number.isInteger(idx) || !p.opts[idx]) return;
       const has = p.opts[idx].v.includes(u.id);
@@ -662,7 +757,7 @@ async function onMessage(ws, m) {
       break;
     }
     case 'pollclose': {
-      const msg = room.byId.get(String(m.id));
+      const msg = await room.find(String(m.id));
       if (!msg || !msg.poll || msg.poll.closed || (msg.uid !== u.id && !admin)) return;
       msg.poll.closed = true; room.update(msg);
       break;
@@ -676,7 +771,7 @@ async function onMessage(ws, m) {
     case 'older': { // historial antiguo de salas permanentes
       if (!room.persistent || !DB_READY) return send(ws, { type: 'older', messages: [], more: false });
       if (bump('ol:' + u.id, 10000) > 6) return;
-      const before = +m.before; if (!Number.isFinite(before)) return;
+      const before = Math.floor(+m.before); if (!Number.isSafeInteger(before)) return;
       const r = await db.olderMessages(room.code, before, L.olderPage);
       send(ws, { type: 'older', messages: r.messages, more: r.more });
       break;
@@ -741,7 +836,7 @@ async function onMessage(ws, m) {
         case 'promote': if (t.role === 'member') { t.role = 'admin'; room.system(`${t.name} ahora es administrador`); room.sendUsers(); } break;
         case 'demote': if (owner && t.role === 'admin') { t.role = 'member'; room.system(`${t.name} ya no es administrador`); room.sendUsers(); } break;
         case 'mute': if (canTouch) { t.muted = true; room.system(`${t.name} ha sido silenciado`); room.sendUsers(); } break;
-        case 'unmute': if (canTouch) { t.muted = false; t.mutedUntil = 0; room.system(`${t.name} ya puede escribir`); room.sendUsers(); } break;
+        case 'unmute': if (canTouch) { t.muted = false; t.mutedUntil = 0; room.muteIp.delete(ipHash(room, t.ip || '')); room.system(`${t.name} ya puede escribir`); room.sendUsers(); } break;
         case 'kick':
           if (!canTouch) break;
           room.banT.add(tt); room.banIp.add(ipHash(room, t.ip || ''));
@@ -784,6 +879,13 @@ async function shutdown() {
 }
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 
-server.listen(PORT, () => console.log(`NEXO listo en http://localhost:${PORT}`));
-db.init().then((ok) => { DB_READY = ok; console.log(ok ? '[db] PostgreSQL conectado: salas permanentes activadas' : '[db] sin DATABASE_URL: solo salas temporales (memoria)'); })
-  .catch((e) => { DB_READY = false; console.error('[db] no se pudo conectar; salas permanentes desactivadas:', e.message); });
+// HOST=127.0.0.1: solo esta máquina (detrás de un túnel o proxy no queda ningún puerto abierto en la red)
+server.listen(PORT, process.env.HOST || undefined, () => console.log(`NEXO listo en http://localhost:${PORT}`));
+function connectDb(wait) {
+  db.init().then((ok) => { DB_READY = ok; console.log(ok ? '[db] PostgreSQL conectado: salas permanentes activadas' : '[db] sin DATABASE_URL: solo salas temporales (memoria)'); })
+    .catch((e) => {
+      console.error(`[db] no se pudo conectar; reintento en ${wait / 1000} s:`, e.message);
+      setTimeout(() => connectDb(Math.min(wait * 2, 30000)), wait);
+    });
+}
+connectDb(2000);

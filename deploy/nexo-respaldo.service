@@ -1,0 +1,9 @@
+[Unit]
+Description=Copia de seguridad de Nexo
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nexo-respaldo
+Nice=15
+IOSchedulingClass=idle
