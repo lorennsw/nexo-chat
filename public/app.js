@@ -512,7 +512,7 @@ function audioPlayer(att) {
   play.onclick = () => {
     if (!au.paused) { au.pause(); return; }
     if (curAudio && curAudio !== au) curAudio.pause();
-    curAudio = au; au.play().catch(() => toast('No se pudo reproducir el audio'));
+    curAudio = au; au.play().catch((e) => { if (e.name !== 'AbortError') toast('No se pudo reproducir el audio'); }); // AbortError: pausado mientras cargaba
   };
   au.onplay = () => paint(true); au.onpause = () => paint(false);
   au.ontimeupdate = () => { const t = total(); bar.style.width = t ? Math.min(100, au.currentTime / t * 100) + '%' : '0'; dur.textContent = mmss(au.currentTime); };
