@@ -1,6 +1,6 @@
 'use strict';
 /**
- * NEXO · servidor
+ * JUNTILLO · servidor
  * HTTP (estáticos, subida/descarga de archivos) + WebSocket (tiempo real).
  * Por defecto todo vive en memoria. Con DATABASE_URL (Neon/Postgres) las salas "permanentes"
  * se guardan en la base de datos y sobreviven a reinicios.
@@ -880,7 +880,7 @@ async function shutdown() {
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 
 // HOST=127.0.0.1: solo esta máquina (detrás de un túnel o proxy no queda ningún puerto abierto en la red)
-server.listen(PORT, process.env.HOST || undefined, () => console.log(`NEXO listo en http://localhost:${PORT}`));
+server.listen(PORT, process.env.HOST || undefined, () => console.log(`JUNTILLO listo en http://localhost:${PORT}`));
 function connectDb(wait) {
   db.init().then((ok) => { DB_READY = ok; console.log(ok ? '[db] PostgreSQL conectado: salas permanentes activadas' : '[db] sin DATABASE_URL: solo salas temporales (memoria)'); })
     .catch((e) => {

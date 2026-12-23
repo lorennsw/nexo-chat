@@ -1,4 +1,4 @@
-# Nexo
+# Juntillo
 
 Chat grupal en tiempo real **sin registro**: sin cuentas, sin correo y sin teléfono.
 Una persona crea una sala, comparte el código de 6 dígitos y los demás se unen con un apodo.

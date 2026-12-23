@@ -1,13 +1,13 @@
 {
-  "name": "Nexo — Chat grupal sin registros",
-  "short_name": "Nexo",
+  "name": "Juntillo — Chat grupal sin registros",
+  "short_name": "Juntillo",
   "description": "Mensajería grupal en tiempo real sin cuentas, sin correo y sin teléfono.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0a0a10",
-  "theme_color": "#0b0b12",
+  "background_color": "#0a0d14",
+  "theme_color": "#0a0d14",
   "lang": "es",
   "categories": ["social", "communication"],
   "icons": [

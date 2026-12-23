@@ -1,6 +1,6 @@
 'use strict';
-// Service worker de NEXO: cachea solo el "shell" de la app. Nunca cachea archivos de chat (/f/), subidas ni la API.
-const CACHE = 'nexo-shell-v2';
+// Service worker de JUNTILLO: cachea solo el "shell" de la app. Nunca cachea archivos de chat (/f/), subidas ni la API.
+const CACHE = 'juntillo-shell-v1';
 const SHELL = ['/', '/style.css', '/app.js', '/manifest.webmanifest', '/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {

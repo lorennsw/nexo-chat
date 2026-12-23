@@ -1,5 +1,5 @@
 'use strict';
-/* NEXO · cliente. Todo el contenido de usuario se inserta con textContent / nodos DOM (nunca innerHTML). */
+/* JUNTILLO · cliente. Todo el contenido de usuario se inserta con textContent / nodos DOM (nunca innerHTML). */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const BASE_TITLE = document.title;
@@ -84,7 +84,7 @@ async function copy(text, okMsg) {
 async function shareLink() {
   const url = inviteLink();
   if (navigator.share && COARSE) {
-    try { await navigator.share({ title: `Únete a ${groupName()} en Nexo`, text: `Entra con el código ${fmtCode(S.code)}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ title: `Únete a ${groupName()} en Juntillo`, text: `Entra con el código ${fmtCode(S.code)}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   copy(url, 'Enlace de invitación copiado');
 }
@@ -164,7 +164,7 @@ function tone(freqs, vol = 0.11, step = 0.09) {
 }
 const sndIn = () => tone([660, 990]), sndMention = () => tone([660, 880, 1320], 0.14), sndSend = () => tone([880], 0.05);
 function setTitle() {
-  document.title = S.away ? `(${S.away}) ${groupName()} · Nexo` : (S.inChat ? `${groupName()} · Nexo` : BASE_TITLE);
+  document.title = S.away ? `(${S.away}) ${groupName()} · Juntillo` : (S.inChat ? `${groupName()} · Juntillo` : BASE_TITLE);
   if (navigator.setAppBadge) (S.away ? navigator.setAppBadge(S.away) : navigator.clearAppBadge()).catch(() => {});
 }
 function askNotifPermission() { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); }
@@ -1070,10 +1070,10 @@ function settingsDlg() {
     body.append(h('div', { class: 'set' }, h('div', null, h('b', 'Avisos del navegador'), h('small', Notification.permission === 'denied' ? 'Bloqueados: actívalos en los ajustes del sitio' : 'Recibe avisos con la pestaña en segundo plano')),
       Notification.permission === 'denied' ? null : h('button', { class: 'btn soft sm', type: 'button', on: { click: () => Notification.requestPermission().then(() => { d.close(); settingsDlg(); }) } }, 'Activar')));
   }
-  if (S.installEv) body.append(h('h3', 'Aplicación'), h('div', { class: 'set' }, h('div', null, h('b', 'Instalar Nexo'), h('small', 'Añádela a tu pantalla de inicio')), h('button', { class: 'btn soft sm', type: 'button', on: { click: installApp } }, 'Instalar')));
+  if (S.installEv) body.append(h('h3', 'Aplicación'), h('div', { class: 'set' }, h('div', null, h('b', 'Instalar Juntillo'), h('small', 'Añádela a tu pantalla de inicio')), h('button', { class: 'btn soft sm', type: 'button', on: { click: installApp } }, 'Instalar')));
 }
-const THEME_NAMES = { nexo: 'Nexo', aurora: 'Aurora', sunset: 'Atardecer', ocean: 'Océano', rose: 'Rosa', mono: 'Grafito' };
-const THEME_GRAD = { nexo: 'linear-gradient(135deg,#8b5cf6,#2f7bff)', aurora: 'linear-gradient(135deg,#10b981,#06b6d4)', sunset: 'linear-gradient(135deg,#f97316,#ec4899)', ocean: 'linear-gradient(135deg,#0ea5e9,#2563eb)', rose: 'linear-gradient(135deg,#ec4899,#a855f7)', mono: 'linear-gradient(135deg,#5b6478,#3d4559)' };
+const THEME_NAMES = { nexo: 'Juntillo', aurora: 'Aurora', sunset: 'Atardecer', ocean: 'Océano', rose: 'Rosa', mono: 'Grafito' };
+const THEME_GRAD = { nexo: 'linear-gradient(135deg,#5aa7ff,#3f66e0)', aurora: 'linear-gradient(135deg,#10b981,#06b6d4)', sunset: 'linear-gradient(135deg,#f97316,#ec4899)', ocean: 'linear-gradient(135deg,#0ea5e9,#2563eb)', rose: 'linear-gradient(135deg,#ec4899,#a855f7)', mono: 'linear-gradient(135deg,#5b6478,#3d4559)' };
 function groupDlg() {
   const d = sheet({ icon: 'users', title: 'Información del grupo', sub: ' ' });
   const render = () => {
@@ -1242,7 +1242,7 @@ if (window.visualViewport && COARSE) {
 /* ---------- PWA ---------- */
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEv = e; $('#installBtn').hidden = false; });
-addEventListener('appinstalled', () => { S.installEv = null; $('#installBtn').hidden = true; toast('Nexo instalada 🎉'); });
+addEventListener('appinstalled', () => { S.installEv = null; $('#installBtn').hidden = true; toast('App instalada 🎉'); });
 async function installApp() { const ev = S.installEv; if (!ev) return; ev.prompt(); await ev.userChoice.catch(() => {}); S.installEv = null; $('#installBtn').hidden = true; }
 $('#installBtn').onclick = installApp;
 

@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0b0b12">
+<meta name="theme-color" content="#0a0d14">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Nexo">
-<title>Nexo — Tu grupo. Tu gente. Sin registros.</title>
+<meta name="apple-mobile-web-app-title" content="Juntillo">
+<title>Juntillo — Junta a tu gente. Sin registros.</title>
 <meta name="description" content="Chats grupales en tiempo real sin cuentas, sin correo y sin teléfono. Crea una sala y comparte el código.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%238b5cf6'/%3E%3Cstop offset='1' stop-color='%232f7bff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M9 22V10l14 12V10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%235aa7ff'/%3E%3Cstop offset='1' stop-color='%233f66e0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M16 10.5L10 21h12z' stroke='%23fff' stroke-width='2' fill='none' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='10.5' r='3.8' fill='%23fff'/%3E%3Ccircle cx='10' cy='21' r='3.8' fill='%23fff'/%3E%3Ccircle cx='22' cy='21' r='3.8' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -23,8 +23,8 @@
 
 <svg width="0" height="0" style="position:absolute">
   <defs>
-    <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#2f7bff"/></linearGradient>
-    <symbol id="logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="url(#lg)"/><path d="M9.5 22.5v-13l13 13v-13" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5aa7ff"/><stop offset="1" stop-color="#3f66e0"/></linearGradient>
+    <symbol id="logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="url(#lg)"/><path d="M16 10.5L10 21h12z" stroke="#fff" stroke-width="2" fill="none" stroke-linejoin="round"/><circle cx="16" cy="10.5" r="3.8" fill="#fff"/><circle cx="10" cy="21" r="3.8" fill="#fff"/><circle cx="22" cy="21" r="3.8" fill="#fff"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/></symbol>
     <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 12l9-9m-3 3l3 3m-6 0l2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V6a2 2 0 012-2h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
@@ -71,7 +71,7 @@
 <!-- ============ INICIO ============ -->
 <main id="home" class="screen active">
   <header class="nav">
-    <a class="brand" href="/"><svg class="logo"><use href="#logo"/></svg><span>nexo</span></a>
+    <a class="brand" href="/"><svg class="logo"><use href="#logo"/></svg><span>juntillo</span></a>
     <div class="nav-r"><button class="btn soft sm" id="installBtn" hidden><svg><use href="#i-app"/></svg>Instalar app</button><span class="pill"><i class="dot"></i> Sin cuentas · Sin rastro</span></div>
   </header>
 
@@ -106,7 +106,7 @@
       <span>⚡ Tiempo real</span><span>🔒 Sin datos personales</span><span>🫥 Efímero</span><span>🖼️ Fotos, vídeos y archivos</span><span>🎤 Notas de voz</span><span>📊 Encuestas</span><span>🛡️ Moderación</span><span>📱 Instalable (PWA)</span>
     </div>
   </section>
-  <footer class="foot">nexo · los mensajes viven solo mientras la sala está activa</footer>
+  <footer class="foot">juntillo · los mensajes viven solo mientras la sala está activa</footer>
 </main>
 
 <!-- ============ CHAT ============ -->
@@ -114,7 +114,7 @@
   <div class="shell">
     <aside class="side" id="side">
       <div class="side-head">
-        <a class="brand sm" href="/" id="brandLink"><svg class="logo"><use href="#logo"/></svg><span>nexo</span></a>
+        <a class="brand sm" href="/" id="brandLink"><svg class="logo"><use href="#logo"/></svg><span>juntillo</span></a>
         <button class="icon only-m" id="closeSide" aria-label="Cerrar"><svg><use href="#i-x"/></svg></button>
       </div>
 

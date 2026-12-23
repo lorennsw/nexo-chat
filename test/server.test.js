@@ -114,7 +114,7 @@ test('los archivos estáticos van comprimidos y se revalidan con ETag', async (t
   const { http } = await boot(t);
   const r = await fetch(http + '/app.js');
   assert.equal(r.headers.get('content-encoding'), 'gzip');
-  assert.match(await r.text(), /NEXO/);
+  assert.match(await r.text(), /JUNTILLO/);
   const again = await fetch(http + '/app.js', { headers: { 'if-none-match': r.headers.get('etag') } });
   assert.equal(again.status, 304);
 });
